@@ -149,3 +149,10 @@ Made with ❤️ by [Debraj Pal](https://github.com/Debraj-Pal)
 Thank you for checking out Vibranium AI! If you love the website/app, feel free to give this repository a ⭐.
 
 </div>
+<div align="center">
+Copyright (c) 2026 Debraj-Pal. All rights reserved.
+
+This software and its codebase are proprietary. Unauthorised copying, 
+distribution, modification, or public hosting of this code via any medium 
+is strictly prohibited without the express written permission of the author.
+</div>
