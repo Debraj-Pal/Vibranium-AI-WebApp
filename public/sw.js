@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vibranium-ai-v1';
+const CACHE_NAME = 'vibranium-ai-v2';
 const OFFLINE_URL = '/offline.html';
 
 const ASSETS_TO_CACHE = [
@@ -6,6 +6,9 @@ const ASSETS_TO_CACHE = [
   '/index.html',
   '/manifest.json',
   '/favicon.svg',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
   '/icon-192.png',
   '/icon-512.png',
   '/apple-touch-icon.png',

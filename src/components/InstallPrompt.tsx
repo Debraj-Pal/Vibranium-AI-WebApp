@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Download, X, Share } from 'lucide-react';
+import { Atom, Download, X, Share } from 'lucide-react';
 
 export function InstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -58,10 +58,8 @@ export function InstallPrompt() {
     <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-96 z-50 bg-[#141517] border border-indigo-500/30 rounded-2xl p-4 shadow-2xl shadow-indigo-950/50 backdrop-blur-xl animate-fadeIn">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 p-0.5 shrink-0 shadow-md">
-            <div className="w-full h-full bg-[#0a0a0a] rounded-[10px] flex items-center justify-center">
-              <Download className="w-5 h-5 text-indigo-400" />
-            </div>
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shrink-0 shadow-lg shadow-indigo-500/25">
+            <Atom className="w-5 h-5 text-white atom-logo-white drop-shadow-[0_0_5px_rgba(255,255,255,0.8)]" style={{ color: '#ffffff', stroke: '#ffffff' }} />
           </div>
           <div>
             <h4 className="text-sm font-semibold text-zinc-100">Install Vibranium AI</h4>
