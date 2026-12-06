@@ -26,19 +26,37 @@ export async function safeApiFetch(endpoint: string, options: RequestInit = {}):
   try {
     const res = await fetch(primaryUrl, options);
     
-    // Check if the response returned an HTML document (e.g. Vite SPA fallback or 404 page)
+    // Check if the response returned an HTML document or non-JSON error page (e.g. Vite SPA fallback, Vercel 500/404)
     const contentType = res.headers.get('content-type') || '';
-    if (cleanEndpoint.startsWith('/api') && contentType.includes('text/html')) {
-      console.warn(`[safeApiFetch] Intercepted unexpected HTML response from ${primaryUrl} for API endpoint.`);
-      return new Response(
-        JSON.stringify({
-          error: `Backend server communication issue: Endpoint returned an HTML page instead of JSON. Please try again in a moment.`
-        }),
-        {
-          status: 502,
-          headers: { 'Content-Type': 'application/json' }
-        }
-      );
+    if (cleanEndpoint.startsWith('/api') && !contentType.includes('application/json')) {
+      const rawText = await res.text().catch(() => '');
+      const isHtml = contentType.includes('text/html') || rawText.trim().startsWith('<');
+      if (isHtml) {
+        console.warn(`[safeApiFetch] Intercepted unexpected HTML response (${res.status}) from ${primaryUrl}.`);
+        return new Response(
+          JSON.stringify({
+            error: `Backend server communication issue (HTTP ${res.status}): Endpoint returned an HTML page instead of JSON. Please verify deployment & try again.`
+          }),
+          {
+            status: res.ok ? 502 : res.status,
+            headers: { 'Content-Type': 'application/json' }
+          }
+        );
+      }
+
+      if (!res.ok) {
+        const snippet = rawText.replace(/\s+/g, ' ').trim().slice(0, 180);
+        console.warn(`[safeApiFetch] Intercepted non-JSON error (${res.status}) from ${primaryUrl}: ${snippet}`);
+        return new Response(
+          JSON.stringify({
+            error: snippet ? `Backend error (HTTP ${res.status}): ${snippet}` : `Backend returned HTTP ${res.status}.`
+          }),
+          {
+            status: res.status,
+            headers: { 'Content-Type': 'application/json' }
+          }
+        );
+      }
     }
 
     return res;
