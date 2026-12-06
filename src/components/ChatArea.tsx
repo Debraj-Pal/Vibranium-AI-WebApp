@@ -99,6 +99,7 @@ If you have specific code snippet requirements, please specify the language or f
 }
 
 const TOP_AI_MODELS = [
+  { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', isFree: true, tag: 'Free' },
   { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', isFree: true, tag: 'Free' },
   { id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash', isFree: true, tag: 'Free' },
   { id: 'gemini-3-5-flash-lite', name: 'Gemini 3.5 Flash Lite', isFree: true, tag: 'Free' },
@@ -107,7 +108,6 @@ const TOP_AI_MODELS = [
   { id: 'sonar-2', name: 'Sonar 2', isFree: false, tag: 'Pro' },
   { id: 'gpt-5-6-terra', name: 'GPT-5.6 Terra', isFree: false, tag: 'Pro' },
   { id: 'gpt-oss', name: 'GPT-OSS (OpenAI)', isFree: false, tag: 'Pro' },
-  { id: 'gemini-4-argon', name: 'Gemini 4 Argon', isFree: false, tag: 'Max' },
   { id: 'gpt-5-6-sol', name: 'GPT-5.6 Sol', isFree: false, tag: 'Max' },
   { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', isFree: false, tag: 'Pro' },
   { id: 'claude-opus-5', name: 'Claude Opus 5', isFree: false, tag: 'Max' },
@@ -1585,7 +1585,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
                         {!currentUser 
                           ? 'Access the latest AI models from OpenAI, Anthropic (Claude) and more'
                           : hoveredModel?.tag === 'Max'
-                          ? 'Upgrade to Max plan to access ultra-capable models like Gemini 4 Argon, GPT-5.6 Sol, Claude Opus 5, and Nemotron 3 Ultra'
+                          ? 'Upgrade to Max plan to access ultra-capable models like GPT-5.6 Sol, Claude Opus 5, and Nemotron 3 Ultra'
                           : 'Upgrade plan to access the latest AI models from OpenAI, Anthropic (Claude) and more'}
                       </p>
                       <button

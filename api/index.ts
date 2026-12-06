@@ -263,10 +263,13 @@ function getGeminiModelTimeoutMs(
     return options.overrideTimeoutMs;
   }
   const normalized = (model || '').trim().toLowerCase();
+  if (normalized === 'gemini-4-hydrogen') {
+    return parseTimeoutEnvMs(process.env.GEMINI_4_TIMEOUT_MS, GEMINI_DEFAULT_REQUEST_TIMEOUT_MS, 3000, 25000);
+  }
   if (normalized === 'gemini-3.8-flash') {
     return parseTimeoutEnvMs(process.env.GEMINI_3_8_TIMEOUT_MS, 7000, 3000, 20000);
   }
-  if (normalized === 'gemini-3.1-pro-preview' || normalized === 'gemini-4-argon') {
+  if (normalized === 'gemini-3.1-pro-preview') {
     const base = (options?.isThinking || options?.deepResearchEnabled || options?.hasAttachedImage) ? 18000 : 15000;
     return parseTimeoutEnvMs(process.env.GEMINI_PRO_TIMEOUT_MS, base, 5000, 28000);
   }
@@ -292,8 +295,9 @@ function isGeminiTimeoutError(error: any): boolean {
 }
 
 function sanitizeErrorForLog(error: any): string {
+  const statusPrefix = typeof error?.status === 'number' ? `[HTTP ${error.status}] ` : '';
   const raw = cleanErrorText(String(error?.message || error || 'Unknown error'));
-  return raw
+  return `${statusPrefix}${raw}`
     .replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[REDACTED_KEY]')
     .replace(/Bearer\s+[A-Za-z0-9\-_.]+/gi, 'Bearer [REDACTED]')
     .slice(0, 220);
@@ -420,7 +424,7 @@ async function generateContentWithRetry(
       throw error;
     }
 
-    // Zero quota on free tier (e.g. gemini-4-argon limit: 0) -> NEVER retry, fail over immediately
+    // Zero quota on free tier -> NEVER retry, fail over immediately
     const isZeroQuota =
       errorStr.includes("LIMIT: 0") ||
       errorStr.includes("LIMIT '0'") ||
@@ -453,11 +457,15 @@ async function generateContentWithRetry(
       throw error;
     }
 
-    // General rate limit check
+    const rawStatus = Number(error?.status || error?.code || 0);
+    if (rawStatus === 404 || rawStatus === 400 || rawStatus === 403 || rawStatus === 401) {
+      throw error;
+    }
+
+    // General rate limit check (avoid substring 'RATE' inside 'generateContent')
     const isRateLimit =
-      errorStr.includes("429") ||
-      errorStr.includes("RESOURCE_EXHAUSTED") ||
-      errorStr.includes("RATE");
+      rawStatus === 429 ||
+      /\b429\b|\bRATE[_ ]?LIMIT\b|\bTOO MANY REQUESTS\b|RESOURCE_EXHAUSTED/.test(errorStr);
 
     if (isRateLimit && retries > 0 && hasBudgetToRetry) {
       console.log(`[Gemini API Info] Rate limit retry for ${options.model} (${retries} left, delay=${retryDelay}ms)`);
@@ -1166,8 +1174,8 @@ When the user asks about weather, climate, temperature, or location, proactively
       let activeModel = "gemini-3.5-flash";
       if (mapsGroundingEnabled) {
         activeModel = "gemini-3.5-flash";
-      } else if (normalizedModelId === 'gemini-4-argon') {
-        activeModel = "gemini-4-argon";
+      } else if (normalizedModelId === 'gemini-4-hydrogen' || normalizedModelId === 'gemini-4-flash' || normalizedModelId === 'gemini-4') {
+        activeModel = "gemini-4-hydrogen";
       } else if (normalizedModelId === 'gemini-3.8-flash' || normalizedModelId === 'gemini-3-8-flash') {
         activeModel = "gemini-3.8-flash";
       } else if (
@@ -1255,11 +1263,25 @@ When the user asks about weather, climate, temperature, or location, proactively
         }
       } catch (primaryErr: any) {
         const cleanPrimaryErr = sanitizeErrorForLog(primaryErr);
-        const errUpper = cleanPrimaryErr.toUpperCase();
+        const rawErrStatus = Number(primaryErr?.status || primaryErr?.code || 0);
+        const rawErrUpper = `${rawErrStatus} ${String(primaryErr?.message || primaryErr || "")} ${cleanPrimaryErr}`.toUpperCase();
         const isTimeout = isGeminiTimeoutError(primaryErr);
-        const is503 = errUpper.includes("503") || errUpper.includes("HIGH DEMAND") || errUpper.includes("UNAVAILABLE");
-        const isQuotaFreeTier = errUpper.includes("LIMIT: 0") || errUpper.includes("FREE TIER") || errUpper.includes("RESOURCE_EXHAUSTED");
-        const isModelError = errUpper.includes("404") || errUpper.includes("NOT_FOUND") || errUpper.includes("400") || errUpper.includes("INVALID_ARGUMENT");
+        const is503 = rawErrStatus === 503 || rawErrUpper.includes("503") || rawErrUpper.includes("HIGH DEMAND") || rawErrUpper.includes("UNAVAILABLE");
+        const isQuotaFreeTier =
+          rawErrStatus === 429 ||
+          rawErrUpper.includes("LIMIT: 0") ||
+          rawErrUpper.includes("FREE TIER") ||
+          rawErrUpper.includes("RESOURCE_EXHAUSTED");
+        const isModelError =
+          rawErrStatus === 404 ||
+          rawErrStatus === 400 ||
+          rawErrStatus === 403 ||
+          rawErrUpper.includes("404") ||
+          rawErrUpper.includes("NOT_FOUND") ||
+          rawErrUpper.includes("IS NOT FOUND") ||
+          rawErrUpper.includes("NOT SUPPORTED") ||
+          rawErrUpper.includes("PERMISSION_DENIED") ||
+          rawErrUpper.includes("INVALID_ARGUMENT");
 
         const failoverReason = isTimeout
           ? "Timeout"
@@ -1268,7 +1290,9 @@ When the user asks about weather, climate, temperature, or location, proactively
           : isQuotaFreeTier
           ? "Requires Paid Key"
           : isModelError
-          ? "Model Error"
+          ? (rawErrStatus === 404 || rawErrUpper.includes("NOT_FOUND") || rawErrUpper.includes("IS NOT FOUND")
+              ? "Model Unavailable"
+              : "Model Error")
           : "Failover";
         resolvedFallbackReason = failoverReason;
 

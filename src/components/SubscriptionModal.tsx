@@ -280,7 +280,7 @@ export default function SubscriptionModal({
                     </div>
                     <div className="flex items-start gap-2.5">
                       <Check className="h-4 w-4 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
-                      <span>Access to flagship reasoning models: <strong>Gemini 4 Argon, Claude Opus 5, GPT-5.6 Sol & Nemotron 3 Ultra</strong></span>
+                      <span>Access to flagship reasoning models: <strong>Claude Opus 5, GPT-5.6 Sol & Nemotron 3 Ultra</strong></span>
                     </div>
                     <div className="flex items-start gap-2.5">
                       <Check className="h-4 w-4 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
