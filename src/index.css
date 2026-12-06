@@ -1,6 +1,8 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Space Grotesk", sans-serif;
@@ -28,7 +30,12 @@
 /* Custom scrollbars for a clean tech theme */
 ::-webkit-scrollbar {
   width: 6px;
-  height: 6px;
+  height: 0px;
+}
+
+::-webkit-scrollbar:horizontal {
+  height: 0px !important;
+  display: none !important;
 }
 
 ::-webkit-scrollbar-track {
@@ -123,12 +130,29 @@ body.light-theme,
 .light-theme .bg-\[\#0d0d0d\],
 .light-theme .bg-\[\#000000\],
 .light-theme .bg-\[\#111111\],
+.light-theme .bg-\[\#111115\],
+.light-theme .bg-\[\#121214\],
+.light-theme .bg-\[\#121315\],
 .light-theme .bg-\[\#161618\],
 .light-theme .bg-\[\#18181b\],
+.light-theme .bg-\[\#18191c\],
+.light-theme .bg-\[\#18181c\],
+.light-theme .bg-\[\#1e1e20\],
 .light-theme .bg-zinc-950,
 .light-theme .bg-zinc-900,
+.light-theme .bg-zinc-850,
 .light-theme .bg-black {
   background-color: #ffffff !important;
+}
+
+/* Modal Backdrops in Light Mode */
+.light-theme .bg-black\/85,
+.light-theme .bg-black\/80,
+.light-theme .bg-black\/75,
+.light-theme .bg-black\/90,
+.light-theme .bg-black\/95 {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+  backdrop-filter: blur(10px) !important;
 }
 
 /* Specific Search Chats & Bulletin Backgrounds */
@@ -155,11 +179,18 @@ body.light-theme,
   border-color: #cbd5e1 !important;
 }
 
-.light-theme .bg-zinc-900\/50,
-.light-theme .bg-zinc-900\/60,
+.light-theme .bg-zinc-900\/95,
+.light-theme .bg-zinc-900\/90,
 .light-theme .bg-zinc-900\/80,
-.light-theme .bg-zinc-800\/50,
+.light-theme .bg-zinc-900\/70,
+.light-theme .bg-zinc-900\/60,
+.light-theme .bg-zinc-900\/50,
 .light-theme .bg-zinc-800\/80,
+.light-theme .bg-zinc-800\/70,
+.light-theme .bg-zinc-800\/60,
+.light-theme .bg-zinc-800\/50,
+.light-theme .bg-zinc-950\/50,
+.light-theme .bg-zinc-950\/80,
 .light-theme .bg-black\/40,
 .light-theme .bg-black\/60,
 .light-theme .bg-black\/70,
@@ -175,25 +206,30 @@ body.light-theme,
   color: #0f172a !important;
 }
 
-/* Hover States for Search Chats and Bulletin Cards */
+/* Hover States */
 .light-theme .hover\:bg-\[\#1e1f20\]:hover,
 .light-theme .hover\:bg-\[\#1c1d20\]:hover,
 .light-theme .hover\:bg-\[\#282a2c\]:hover,
 .light-theme .hover\:bg-\[\#282a2d\]:hover,
+.light-theme .hover\:bg-zinc-900:hover,
+.light-theme .hover\:bg-zinc-850:hover,
 .light-theme .hover\:bg-zinc-800:hover,
 .light-theme .hover\:bg-zinc-800\/50:hover,
 .light-theme .hover\:bg-zinc-800\/60:hover,
+.light-theme .hover\:bg-zinc-800\/70:hover,
 .light-theme .hover\:bg-zinc-700:hover {
   background-color: #f1f5f9 !important;
+  color: #0f172a !important;
 }
 
 /* Border Colors */
+.light-theme .border-zinc-850,
 .light-theme .border-zinc-800,
 .light-theme .border-zinc-700,
-.light-theme .border-zinc-800\/80,
-.light-theme .border-zinc-800\/50,
-.light-theme .border-zinc-800\/60,
 .light-theme .border-zinc-800\/90,
+.light-theme .border-zinc-800\/80,
+.light-theme .border-zinc-800\/60,
+.light-theme .border-zinc-800\/50,
 .light-theme .border-zinc-700\/80,
 .light-theme .border-zinc-700\/70,
 .light-theme .border-zinc-700\/60,
@@ -203,13 +239,117 @@ body.light-theme,
 }
 
 /* Text Colors */
-.light-theme .text-white,
+.light-theme :not(button):not(button *):not([class*="bg-indigo-"]):not([class*="bg-purple-"]):not([class*="bg-red-"]):not([class*="bg-slate-900"]):not([class*="from-purple-"]):not([class*="from-indigo-"]):not(.atom-logo-white):not(.atom-logo-white *).text-white,
 .light-theme .text-zinc-100,
 .light-theme .text-zinc-200,
 .light-theme .text-zinc-300,
 .light-theme .text-gray-200,
 .light-theme .text-gray-300 {
   color: #0f172a !important;
+}
+
+/* Atom Logo White Lock */
+.light-theme .atom-logo-white,
+.light-theme .atom-logo-white *,
+.atom-logo-white {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+  fill: none !important;
+}
+
+/* Sidebar Gear Icon Black in Light Mode */
+.light-theme #sidebar-settings-btn,
+.light-theme #sidebar-settings-btn svg,
+.light-theme .sidebar-gear-icon {
+  color: #0f172a !important;
+  stroke: #0f172a !important;
+}
+
+/* Manage Account Button in Settings */
+.light-theme #settings-auth-action-btn {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+/* Selected/Active Sidebar navigation in Light Mode (AI Assistant, Live Translator, Vibranium Bulletin, Veo Video Lab, Search chats) */
+.light-theme .sidebar-nav-active,
+.light-theme .sidebar-nav-active span,
+.light-theme .sidebar-nav-active p,
+.light-theme #module-chat-btn.sidebar-nav-active span,
+.light-theme #module-translate-btn.sidebar-nav-active span,
+.light-theme #module-news-btn.sidebar-nav-active span,
+.light-theme #module-video-btn.sidebar-nav-active span,
+.light-theme #sidebar-search-chats-btn.sidebar-nav-active span {
+  color: #0f172a !important;
+  background-color: #e2e8f0 !important;
+}
+
+/* Primary/Gradient buttons with white text in Light Mode */
+.light-theme button[class*="bg-indigo-"],
+.light-theme button[class*="bg-indigo-"] *,
+.light-theme button[class*="bg-purple-"],
+.light-theme button[class*="bg-purple-"] *,
+.light-theme button[class*="bg-red-"],
+.light-theme button[class*="bg-red-"] *,
+.light-theme button[class*="from-indigo-"],
+.light-theme button[class*="from-indigo-"] *,
+.light-theme button[class*="from-purple-"],
+.light-theme button[class*="from-purple-"] *,
+.light-theme .bg-indigo-600,
+.light-theme .bg-indigo-600 *,
+.light-theme .bg-purple-600,
+.light-theme .bg-purple-600 *,
+.light-theme .bg-red-600,
+.light-theme .bg-red-600 *,
+.light-theme .bg-slate-900,
+.light-theme .bg-slate-900 *,
+.light-theme .btn-pro-subscription,
+.light-theme .btn-pro-subscription * {
+  color: #ffffff !important;
+}
+
+/* Header Subscription Plan Pill - Solid Purple-Indigo Gradient with crisp white text */
+#chat-header-upgrade-btn,
+.light-theme #chat-header-upgrade-btn {
+  background: linear-gradient(135deg, #6366f1 0%, #9333ea 50%, #4f46e5 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(165, 180, 252, 0.5) !important;
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35) !important;
+}
+
+#chat-header-upgrade-btn:hover,
+.light-theme #chat-header-upgrade-btn:hover {
+  background: linear-gradient(135deg, #4f46e5 0%, #7e22ce 50%, #4338ca 100%) !important;
+  color: #ffffff !important;
+}
+
+#chat-header-upgrade-btn *,
+.light-theme #chat-header-upgrade-btn * {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+}
+
+/* User Account Sign Out Button - Solid Vibrant Red with bold white text */
+#sign-out-btn,
+.light-theme #sign-out-btn {
+  background-color: #dc2626 !important;
+  color: #ffffff !important;
+  border-color: #b91c1c !important;
+  box-shadow: 0 4px 14px rgba(220, 38, 38, 0.3) !important;
+  opacity: 1 !important;
+}
+
+#sign-out-btn:hover,
+.light-theme #sign-out-btn:hover {
+  background-color: #b91c1c !important;
+  color: #ffffff !important;
+}
+
+#sign-out-btn *,
+.light-theme #sign-out-btn * {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
 }
 
 .light-theme .text-zinc-400,
@@ -221,7 +361,7 @@ body.light-theme,
 /* Group Hovers in Search & Bulletin */
 .light-theme .group:hover .group-hover\:text-white,
 .light-theme .group:hover .group-hover\:text-zinc-200 {
-  color: #0284c7 !important;
+  color: #4338ca !important;
 }
 
 /* Gradient Text & Overlay Fix for Light Mode */
@@ -242,9 +382,15 @@ body.light-theme,
   --tw-gradient-via: rgba(255, 255, 255, 0.6) !important;
 }
 
+.light-theme .from-\[\#1e1b2e\] {
+  --tw-gradient-from: #f5f3ff !important;
+}
+.light-theme .to-\[\#18191c\] {
+  --tw-gradient-to: #ffffff !important;
+}
+
 /* Form Fields & Interactive Search Inputs */
-.light-theme input[type="text"],
-.light-theme input[type="search"],
+.light-theme input,
 .light-theme textarea,
 .light-theme select {
   background-color: #ffffff !important;
@@ -260,21 +406,89 @@ body.light-theme,
 /* Active buttons & Badge highlights */
 .light-theme .bg-indigo-500\/5,
 .light-theme .bg-indigo-500\/10,
-.light-theme .bg-indigo-950\/20 {
+.light-theme .bg-indigo-950\/20,
+.light-theme .bg-indigo-950\/40,
+.light-theme .bg-indigo-950\/60,
+.light-theme .bg-indigo-950\/80 {
   background-color: #e0e7ff !important;
   border-color: #c7d2fe !important;
+  color: #3730a3 !important;
 }
 
-.light-theme .text-indigo-400 {
+.light-theme .text-indigo-400,
+.light-theme .text-indigo-300 {
   color: #4338ca !important;
 }
 
-.light-theme .bg-zinc-100 {
-  background-color: #0f172a !important;
-  color: #ffffff !important;
+/* ==========================================================================
+   BROWSER AUTOFILL & AUTOCOMPLETE STYLING
+   Prevents Chromium/Safari/Firefox from turning input boxes solid white
+   when selecting previous prompts or autofilling saved data.
+   ========================================================================== */
+
+/* Dark Mode (Default) Autofill Overrides */
+input:-webkit-autofill,
+input:-webkit-autofill:hover, 
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+textarea:-webkit-autofill,
+textarea:-webkit-autofill:hover,
+textarea:-webkit-autofill:focus,
+textarea:-webkit-autofill:active,
+select:-webkit-autofill,
+select:-webkit-autofill:hover,
+select:-webkit-autofill:focus {
+  -webkit-text-fill-color: #f4f4f5 !important;
+  -webkit-box-shadow: 0 0 0 1000px #111111 inset !important;
+  box-shadow: 0 0 0 1000px #111111 inset !important;
+  background-color: #111111 !important;
+  color: #f4f4f5 !important;
+  caret-color: #ffffff !important;
+  transition: background-color 5000000s ease-in-out 0s !important;
 }
 
-.light-theme .text-zinc-900 {
+/* Chat Prompt Input explicit autofill style matching container */
+#chat-input:-webkit-autofill,
+#chat-input:-webkit-autofill:hover,
+#chat-input:-webkit-autofill:focus,
+#chat-input:-webkit-autofill:active {
+  -webkit-text-fill-color: #ffffff !important;
+  -webkit-box-shadow: 0 0 0 1000px #111111 inset !important;
+  box-shadow: 0 0 0 1000px #111111 inset !important;
+  background-color: #111111 !important;
   color: #ffffff !important;
+  caret-color: #ffffff !important;
+}
+
+/* Modal Inputs (zinc-900 background) */
+.bg-zinc-900 input:-webkit-autofill,
+.bg-zinc-900 input:-webkit-autofill:hover,
+.bg-zinc-900 input:-webkit-autofill:focus,
+.bg-zinc-950 input:-webkit-autofill,
+.bg-zinc-950 input:-webkit-autofill:hover,
+.bg-zinc-950 input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #f4f4f5 !important;
+  -webkit-box-shadow: 0 0 0 1000px #18181b inset !important;
+  box-shadow: 0 0 0 1000px #18181b inset !important;
+  background-color: #18181b !important;
+  color: #f4f4f5 !important;
+  caret-color: #ffffff !important;
+}
+
+/* Light Mode Autofill Overrides */
+.light-theme input:-webkit-autofill,
+.light-theme input:-webkit-autofill:hover,
+.light-theme input:-webkit-autofill:focus,
+.light-theme input:-webkit-autofill:active,
+.light-theme textarea:-webkit-autofill,
+.light-theme textarea:-webkit-autofill:hover,
+.light-theme textarea:-webkit-autofill:focus,
+.light-theme textarea:-webkit-autofill:active {
+  -webkit-text-fill-color: #0f172a !important;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  caret-color: #0f172a !important;
 }
 

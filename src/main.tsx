@@ -30,7 +30,7 @@ async function bootstrap() {
   );
 
   // Register PWA Service Worker for offline support & caching
-  if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+  if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').catch((err) => {
         console.warn('[PWA] ServiceWorker registration failed:', err);

@@ -56,7 +56,7 @@ export default function SettingsPanel({
             <button
               id="settings-auth-action-btn"
               onClick={onOpenAuth}
-              className="rounded-md bg-zinc-800/80 hover:bg-zinc-800 border border-zinc-700 px-4 py-2 text-xs font-semibold text-white transition-colors"
+              className="rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 dark:bg-zinc-800/80 dark:hover:bg-zinc-800 dark:border-zinc-700 dark:text-white px-4 py-2 text-xs font-semibold transition-colors"
             >
               {currentUser ? 'Manage Account' : 'Connect Account'}
             </button>

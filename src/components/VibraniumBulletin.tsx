@@ -313,13 +313,13 @@ export default function VibraniumBulletin() {
           <div className="flex items-center gap-3">
             {/* Search Input Bar with Indigo Glow */}
             <div className="relative flex-1 sm:w-64">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400 pointer-events-none" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-zinc-400 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search real-time news..."
-                className="w-full bg-[#1b1c1e] border border-zinc-700/60 rounded-full pl-9 pr-4 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 focus:shadow-[0_0_15px_rgba(99,102,241,0.35)] focus:ring-1 focus:ring-indigo-400/50 transition-all"
+                className="w-full bg-slate-100 dark:bg-[#1b1c1e] border border-slate-300 dark:border-zinc-700/60 rounded-full pl-9 pr-4 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-400/50 transition-all"
               />
             </div>
 
@@ -327,25 +327,25 @@ export default function VibraniumBulletin() {
             <button
               onClick={() => fetchNewsData(activeCategory, true)}
               disabled={loading}
-              className="flex items-center gap-2 rounded-full bg-[#1e1f21] hover:bg-[#282a2d] border border-zinc-700/70 px-3.5 py-1.5 text-xs font-semibold text-zinc-200 transition-all hover:text-white shadow-sm disabled:opacity-50 shrink-0"
+              className="flex items-center gap-2 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#1e1f21] dark:hover:bg-[#282a2d] border border-slate-300 dark:border-zinc-700/70 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 dark:text-zinc-200 dark:hover:text-white shadow-sm disabled:opacity-50 shrink-0"
               title="Force re-indexing real-time web search"
             >
-              <RefreshCw className={`h-3.5 w-3.5 text-indigo-400 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden md:inline">{loading ? 'Syncing RAG...' : 'Live Sync'}</span>
             </button>
           </div>
         </div>
 
         {/* Category Navigation Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none border-b border-zinc-800/60">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none border-b border-slate-200 dark:border-zinc-800/60">
           {categories.map((cat) => (
             <button
               key={cat.id}
               onClick={() => setActiveCategory(cat.id)}
-              className={`rounded-full px-4 py-1.5 text-xs font-medium whitespace-nowrap transition-all ${
+              className={`rounded-full px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-all ${
                 activeCategory === cat.id
-                  ? 'bg-zinc-100 text-zinc-900 font-semibold shadow-md shadow-white/5'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+                  ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-zinc-800/60'
               }`}
             >
               {cat.label}
@@ -594,7 +594,7 @@ export default function VibraniumBulletin() {
           <div className="lg:col-span-4 space-y-5">
             {/* Weather Widget */}
             {data?.weather && (
-              <div className="rounded-2xl border border-zinc-800 bg-[#161719] p-4 sm:p-5 space-y-3.5 shadow-xl relative overflow-hidden">
+              <div className="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#161719] p-4 sm:p-5 space-y-3.5 shadow-xl relative overflow-hidden">
                 {/* Location Toast Notification */}
                 {locationToast && (
                   <div className="bg-indigo-600/90 text-white text-xs px-3 py-1.5 rounded-lg flex items-center justify-between animate-fade-in font-medium">
@@ -602,20 +602,20 @@ export default function VibraniumBulletin() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+                <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800/80 pb-3">
                   <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                    <div className="p-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 dark:bg-indigo-500/10 dark:border-indigo-500/20 dark:text-indigo-400">
                       <CloudRain className="h-5 w-5" />
                     </div>
                     <div>
                       <div className="flex items-center gap-1.5">
-                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Live Weather</h4>
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Live Weather</h4>
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                           LIVE
                         </span>
                       </div>
-                      <p className="text-sm font-bold text-white flex items-center gap-1">
-                        <MapPin className="h-3.5 w-3.5 text-indigo-400 inline" />
+                      <p className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 inline" />
                         {data.weather.city}
                       </p>
                     </div>
@@ -627,23 +627,23 @@ export default function VibraniumBulletin() {
                       onClick={handleDetectLocation}
                       disabled={isLocating}
                       title="Detect current location for live weather"
-                      className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-indigo-600 hover:text-white text-zinc-400 transition-all flex items-center justify-center cursor-pointer disabled:opacity-50"
+                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border border-slate-300 dark:border-transparent dark:bg-zinc-800/80 dark:hover:bg-indigo-600 dark:hover:text-white dark:text-zinc-400 transition-all flex items-center justify-center cursor-pointer disabled:opacity-50"
                     >
-                      <LocateFixed className={`h-4 w-4 ${isLocating ? 'animate-spin text-indigo-400' : ''}`} />
+                      <LocateFixed className={`h-4 w-4 ${isLocating ? 'animate-spin text-indigo-500' : ''}`} />
                     </button>
 
                     {/* Toggle City Search Input */}
                     <button
                       onClick={() => setIsSearchOpen(!isSearchOpen)}
                       title="Search city weather (e.g., Mumbai, Chennai, Delhi)"
-                      className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-indigo-600 hover:text-white text-zinc-400 transition-all flex items-center justify-center cursor-pointer"
+                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border border-slate-300 dark:border-transparent dark:bg-zinc-800/80 dark:hover:bg-indigo-600 dark:hover:text-white dark:text-zinc-400 transition-all flex items-center justify-center cursor-pointer"
                     >
                       <Search className="h-4 w-4" />
                     </button>
 
-                    <div className="text-right pl-1 border-l border-zinc-800/80">
-                      <span className="text-2xl font-bold text-white font-mono">{data.weather.temp}</span>
-                      <span className="text-[11px] text-zinc-400 block font-medium">{data.weather.condition}</span>
+                    <div className="text-right pl-1 border-l border-slate-200 dark:border-zinc-800/80">
+                      <span className="text-2xl font-bold text-slate-900 dark:text-white font-mono">{data.weather.temp}</span>
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 block font-medium">{data.weather.condition}</span>
                     </div>
                   </div>
                 </div>
@@ -653,13 +653,13 @@ export default function VibraniumBulletin() {
                   <form onSubmit={handleCitySearchSubmit} className="space-y-2 pt-1 animate-fade-in">
                     <div className="flex items-center gap-2">
                       <div className="relative flex-1">
-                        <Building2 className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+                        <Building2 className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 dark:text-zinc-500" />
                         <input
                           type="text"
                           value={cityInput}
                           onChange={(e) => setCityInput(e.target.value)}
                           placeholder="Enter city (e.g., Mumbai, Chennai, Delhi)..."
-                          className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 pl-8 pr-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+                          className="w-full rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-300 dark:border-zinc-700/80 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
                         />
                       </div>
                       <button
@@ -674,7 +674,7 @@ export default function VibraniumBulletin() {
 
                 {/* Quick Popular Cities Chips */}
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-[11px]">
-                  <span className="text-zinc-500 text-[10px] uppercase font-semibold shrink-0">Quick:</span>
+                  <span className="text-slate-400 dark:text-zinc-500 text-[10px] uppercase font-semibold shrink-0">Quick:</span>
                   {[
                     { label: 'Mumbai (Bombay)', name: 'Mumbai' },
                     { label: 'Chennai', name: 'Chennai' },
@@ -687,8 +687,8 @@ export default function VibraniumBulletin() {
                       onClick={() => handleQuickCityClick(cityObj.name)}
                       className={`px-2 py-0.5 rounded-lg border text-[10px] font-medium transition-all shrink-0 cursor-pointer ${
                         userCity.toLowerCase().includes(cityObj.name.toLowerCase())
-                          ? 'bg-indigo-600/30 border-indigo-500 text-indigo-300 font-bold'
-                          : 'bg-zinc-900/80 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                          ? 'bg-indigo-50 border-indigo-300 text-indigo-700 dark:bg-indigo-600/30 dark:border-indigo-500 dark:text-indigo-300 font-bold'
+                          : 'bg-slate-100 border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-200 dark:bg-zinc-900/80 dark:border-zinc-800 dark:text-zinc-400 dark:hover:text-white dark:hover:border-zinc-700'
                       }`}
                     >
                       {cityObj.label}
@@ -696,10 +696,10 @@ export default function VibraniumBulletin() {
                   ))}
                 </div>
 
-                <div className="flex items-center justify-between text-xs text-zinc-400 pt-1 border-t border-zinc-800/60">
-                  <span>High: <strong className="text-white">{data.weather.high}</strong></span>
-                  <span>Low: <strong className="text-white">{data.weather.low}</strong></span>
-                  <span className="text-[10px] text-zinc-500">7-Day Live Forecast</span>
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400 pt-1 border-t border-slate-200 dark:border-zinc-800/60">
+                  <span>High: <strong className="text-slate-800 dark:text-white">{data.weather.high}</strong></span>
+                  <span>Low: <strong className="text-slate-800 dark:text-white">{data.weather.low}</strong></span>
+                  <span className="text-[10px] text-slate-400 dark:text-zinc-500">7-Day Live Forecast</span>
                 </div>
 
                 {/* 7-day Live Forecast (Sunday to Saturday / Next 7 days) */}
@@ -707,17 +707,17 @@ export default function VibraniumBulletin() {
                   {data.weather.forecast.map((f, idx) => (
                     <div
                       key={idx}
-                      className="flex flex-col items-center p-1.5 rounded-xl bg-zinc-900/70 border border-zinc-800/60 text-center hover:border-indigo-500/40 transition-all"
+                      className="flex flex-col items-center p-1.5 rounded-xl bg-slate-100 dark:bg-zinc-900/70 border border-slate-200 dark:border-zinc-800/60 text-center hover:border-indigo-500/40 transition-all shadow-xs"
                     >
-                      <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-tight">{f.day}</span>
+                      <span className="text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-tight">{f.day}</span>
                       {f.icon === 'sun' ? (
-                        <Sun className="h-4 w-4 text-amber-400 my-1 shrink-0" />
+                        <Sun className="h-4 w-4 text-amber-500 dark:text-amber-400 my-1 shrink-0" />
                       ) : f.icon === 'rain' ? (
-                        <CloudRain className="h-4 w-4 text-sky-400 my-1 shrink-0" />
+                        <CloudRain className="h-4 w-4 text-sky-500 dark:text-sky-400 my-1 shrink-0" />
                       ) : (
-                        <Cloud className="h-4 w-4 text-zinc-400 my-1 shrink-0" />
+                        <Cloud className="h-4 w-4 text-slate-400 dark:text-zinc-400 my-1 shrink-0" />
                       )}
-                      <span className="text-[10px] font-bold text-white font-mono">{f.temp}</span>
+                      <span className="text-[10px] font-bold text-slate-800 dark:text-white font-mono">{f.temp}</span>
                     </div>
                   ))}
                 </div>
@@ -725,13 +725,13 @@ export default function VibraniumBulletin() {
             )}
 
             {/* Real-Time Market Outlook Panel */}
-            <div className="rounded-2xl border border-zinc-800 bg-[#161719] p-4 sm:p-5 space-y-4 shadow-xl">
-              <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+            <div className="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#161719] p-4 sm:p-5 space-y-4 shadow-xl">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800/80 pb-3">
                 <div className="flex items-center gap-2">
-                  <TrendingUp className="h-5 w-5 text-emerald-400" />
+                  <TrendingUp className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                   <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Market Outlook</h4>
-                    <p className="text-[11px] text-zinc-500">Live Global & Indian Indices</p>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Market Outlook</h4>
+                    <p className="text-[11px] text-slate-400 dark:text-zinc-500">Live Global & Indian Indices</p>
                   </div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-zinc-500" />

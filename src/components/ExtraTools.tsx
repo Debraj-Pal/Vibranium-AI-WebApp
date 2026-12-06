@@ -360,23 +360,23 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
   ];
 
   return (
-    <div className="flex-1 flex flex-col bg-[#0d0d0d] pt-16 px-4 pb-6 md:p-6 text-gray-200 overflow-y-auto">
+    <div className="flex-1 flex flex-col bg-slate-50 dark:bg-[#0d0d0d] pt-16 px-4 pb-6 md:p-6 text-slate-800 dark:text-gray-200 overflow-y-auto">
       <div className="mx-auto w-full max-w-4xl space-y-6">
 
         {/* --- CAMERA COMPONENT --- */}
         {toolType === 'camera' && (
           <div className="space-y-6">
-            <div className="flex items-center gap-3 border-b border-zinc-800 pb-4">
-              <Camera className="h-6 w-6 text-indigo-400 animate-pulse" />
+            <div className="flex items-center gap-3 border-b border-slate-200 dark:border-zinc-800 pb-4">
+              <Camera className="h-6 w-6 text-indigo-600 dark:text-indigo-400 animate-pulse" />
               <div>
-                <h1 className="text-xl font-bold text-white tracking-tight">Camera Feed Simulator</h1>
-                <p className="text-xs text-zinc-400">Stream your actual webcam directly into the browser and capture snap logs</p>
+                <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Camera Feed Simulator</h1>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">Stream your actual webcam directly into the browser and capture snap logs</p>
               </div>
             </div>
 
             <div className="grid gap-6 md:grid-cols-3">
               {/* Camera Stream viewport */}
-              <div className="relative rounded-md border border-zinc-800 bg-black overflow-hidden flex flex-col items-center justify-center md:col-span-2 h-96">
+              <div className="relative rounded-md border border-slate-300 dark:border-zinc-800 bg-slate-900 dark:bg-black overflow-hidden flex flex-col items-center justify-center md:col-span-2 h-96">
                 {stream ? (
                   <video 
                     ref={videoRef} 
@@ -385,7 +385,7 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
                     className="w-full h-full object-cover scale-x-[-1]" 
                   />
                 ) : (
-                  <div className="flex flex-col items-center gap-2 text-zinc-500 p-8 text-center">
+                  <div className="flex flex-col items-center gap-2 text-slate-400 dark:text-zinc-500 p-8 text-center">
                     <CameraOff className="h-10 w-10 text-indigo-500/50" />
                     <span className="text-sm font-semibold text-white">Webcam stream inactive</span>
                     {cameraError ? (
@@ -414,7 +414,7 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
                     <button
                       id="camera-stop-feed-btn"
                       onClick={stopCamera}
-                      className="rounded-md bg-black/50 hover:bg-black/80 border border-zinc-800 px-4 py-2 text-xs font-semibold text-white transition-colors"
+                      className="rounded-md bg-black/60 hover:bg-black/80 border border-zinc-700 px-4 py-2 text-xs font-semibold text-white transition-colors"
                     >
                       Close Stream
                     </button>
@@ -423,16 +423,16 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
               </div>
 
               {/* Saved Photos Reel */}
-              <div className="rounded-md border border-zinc-800 bg-[#111111] p-5 flex flex-col h-96 overflow-y-auto">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-400 mb-3">Captured Reels</h3>
+              <div className="rounded-md border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111111] p-5 flex flex-col h-96 overflow-y-auto">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 mb-3">Captured Reels</h3>
                 {capturedPhotos.length === 0 ? (
-                  <div className="flex-1 flex items-center justify-center text-center text-xs text-zinc-600 italic">
+                  <div className="flex-1 flex items-center justify-center text-center text-xs text-slate-400 dark:text-zinc-600 italic">
                     Photos captured during session will log here
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2">
                     {capturedPhotos.map((p, idx) => (
-                      <div key={idx} className="relative rounded-md overflow-hidden border border-zinc-800 group aspect-video">
+                      <div key={idx} className="relative rounded-md overflow-hidden border border-slate-200 dark:border-zinc-800 group aspect-video">
                         <img src={p} alt="Snap log" className="w-full h-full object-cover scale-x-[-1]" />
                         <a 
                           href={p} 
@@ -453,11 +453,11 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
         {/* --- SCREENSHOT COMPONENT --- */}
         {toolType === 'screenshot' && (
           <div className="space-y-6">
-            <div className="flex items-center gap-3 border-b border-zinc-800 pb-4">
-              <Monitor className="h-6 w-6 text-indigo-400" />
+            <div className="flex items-center gap-3 border-b border-slate-200 dark:border-zinc-800 pb-4">
+              <Monitor className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
               <div>
-                <h1 className="text-xl font-bold text-white tracking-tight">System Screen Logger</h1>
-                <p className="text-xs text-zinc-400">Capture visual telemetry snapshots of the Vibranium AI workbench layout</p>
+                <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">System Screen Logger</h1>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">Capture visual telemetry snapshots of the Vibranium AI workbench layout</p>
               </div>
             </div>
 
@@ -468,10 +468,10 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
 
             <div className="grid gap-6 md:grid-cols-3">
               {/* Snapshot Viewfinder */}
-              <div className="relative rounded-md border border-dashed border-zinc-700 bg-[#111111] overflow-hidden flex flex-col items-center justify-center md:col-span-2 h-96 p-6 text-center">
-                <Monitor className="h-12 w-12 text-indigo-500/20 mb-4 animate-bounce" />
-                <h3 className="text-sm font-semibold text-white">Layout Telemetry Ready</h3>
-                <p className="text-xs text-zinc-500 max-w-xs mt-1">
+              <div className="relative rounded-md border border-dashed border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#111111] overflow-hidden flex flex-col items-center justify-center md:col-span-2 h-96 p-6 text-center">
+                <Monitor className="h-12 w-12 text-indigo-600/30 dark:text-indigo-500/20 mb-4 animate-bounce" />
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Layout Telemetry Ready</h3>
+                <p className="text-xs text-slate-500 dark:text-zinc-500 max-w-xs mt-1">
                   Click below to synthesize a gorgeous metadata screenshot of your current canvas, displaying render stamps and telemetry logs.
                 </p>
                 <button
@@ -484,20 +484,20 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
               </div>
 
               {/* Snapshots reel */}
-              <div className="rounded-md border border-zinc-800 bg-[#111111] p-5 flex flex-col h-96 overflow-y-auto">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-400 mb-3">Snap Logs</h3>
+              <div className="rounded-md border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111111] p-5 flex flex-col h-96 overflow-y-auto">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 mb-3">Snap Logs</h3>
                 {capturedScreenshots.length === 0 ? (
-                  <div className="flex-1 flex items-center justify-center text-center text-xs text-zinc-600 italic">
+                  <div className="flex-1 flex items-center justify-center text-center text-xs text-slate-400 dark:text-zinc-600 italic">
                     Screenshots captured will appear in this log
                   </div>
                 ) : (
                   <div className="space-y-3">
                     {capturedScreenshots.map((p, idx) => (
-                      <div key={idx} className="rounded-md overflow-hidden border border-zinc-800 bg-[#09080e] p-2 space-y-1">
+                      <div key={idx} className="rounded-md overflow-hidden border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#09080e] p-2 space-y-1">
                         <img src={p} alt="Snap log" className="rounded-md w-full object-cover" />
-                        <div className="flex items-center justify-between px-1 pt-1 text-[10px] text-zinc-500">
+                        <div className="flex items-center justify-between px-1 pt-1 text-[10px] text-slate-500 dark:text-zinc-500">
                           <span>Log #{capturedScreenshots.length - idx}</span>
-                          <a href={p} download={`vibranium-screen-${idx}.jpg`} className="text-indigo-400 font-bold hover:underline">Download</a>
+                          <a href={p} download={`vibranium-screen-${idx}.jpg`} className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline">Download</a>
                         </div>
                       </div>
                     ))}
@@ -511,33 +511,33 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
         {/* --- ALARMS COMPONENT --- */}
         {toolType === 'alarms' && (
           <div className="space-y-6">
-            <div className="flex items-center gap-3 border-b border-zinc-800 pb-4">
-              <Bell className="h-6 w-6 text-indigo-400" />
+            <div className="flex items-center gap-3 border-b border-slate-200 dark:border-zinc-800 pb-4">
+              <Bell className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
               <div>
-                <h1 className="text-xl font-bold text-white tracking-tight">Vibranium Alarms & Routines</h1>
-                <p className="text-xs text-zinc-400">Schedule custom developer alarms and sync them with your cloud account</p>
+                <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Vibranium Alarms & Routines</h1>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">Schedule custom developer alarms and sync them with your cloud account</p>
               </div>
             </div>
 
             <div className="grid gap-6 md:grid-cols-3">
               {/* Add alarm pane */}
-              <div className="rounded-md border border-zinc-800 bg-[#111111] p-5 h-fit space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-400">Schedule Routine</h3>
+              <div className="rounded-md border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111111] p-5 h-fit space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Schedule Routine</h3>
                 <form onSubmit={handleAddAlarm} className="space-y-4">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-400">Alarm Time</label>
+                    <label className="text-xs font-semibold text-slate-600 dark:text-zinc-400">Alarm Time</label>
                     <input
                       id="alarm-time-input"
                       type="time"
                       required
                       value={alarmTime}
                       onChange={(e) => setAlarmTime(e.target.value)}
-                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-2.5 px-4 text-md text-white text-center outline-none focus:border-indigo-500/50 font-mono"
+                      className="w-full rounded-md border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 py-2.5 px-4 text-md text-slate-900 dark:text-white text-center outline-none focus:border-indigo-500/50 font-mono"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-400">Label / Name</label>
+                    <label className="text-xs font-semibold text-slate-600 dark:text-zinc-400">Label / Name</label>
                     <input
                       id="alarm-label-input"
                       type="text"
@@ -545,7 +545,7 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
                       value={alarmLabel}
                       onChange={(e) => setAlarmLabel(e.target.value)}
                       placeholder="e.g. Daily Standup"
-                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-2.5 px-4 text-sm text-white placeholder-zinc-600 outline-none focus:border-indigo-500/50"
+                      className="w-full rounded-md border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 py-2.5 px-4 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-600 outline-none focus:border-indigo-500/50"
                     />
                   </div>
 
@@ -561,23 +561,23 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
               </div>
 
               {/* Alarms lists */}
-              <div className="rounded-md border border-zinc-800 bg-[#111111] p-5 md:col-span-2 flex flex-col h-96 overflow-y-auto">
+              <div className="rounded-md border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111111] p-5 md:col-span-2 flex flex-col h-96 overflow-y-auto">
                 <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-400">Scheduled Actions</h3>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Scheduled Actions</h3>
                   {!currentUser && (
-                    <span className="text-[10px] text-amber-500 font-semibold bg-amber-500/5 px-2 py-0.5 rounded-full border border-amber-500/10">
+                    <span className="text-[10px] text-amber-600 dark:text-amber-500 font-semibold bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
                       Local Mode
                     </span>
                   )}
                 </div>
 
                 {loading ? (
-                  <div className="flex-1 flex items-center justify-center gap-2 text-zinc-500">
-                    <Loader2 className="h-5 w-5 animate-spin text-indigo-400" />
+                  <div className="flex-1 flex items-center justify-center gap-2 text-slate-500 dark:text-zinc-500">
+                    <Loader2 className="h-5 w-5 animate-spin text-indigo-500 dark:text-indigo-400" />
                     <span className="text-xs">Fetching Sync Routines...</span>
                   </div>
                 ) : alarms.length === 0 ? (
-                  <div className="flex-1 flex items-center justify-center text-center text-xs text-zinc-600 italic">
+                  <div className="flex-1 flex items-center justify-center text-center text-xs text-slate-400 dark:text-zinc-600 italic">
                     No active routines. Set an alarm using the creator!
                   </div>
                 ) : (
@@ -587,15 +587,15 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
                         key={al.id} 
                         className={`flex items-center justify-between rounded-md border p-4 transition-all ${
                           al.isActive 
-                            ? 'border-indigo-500/25 bg-indigo-500/5 shadow-md shadow-indigo-500/5' 
-                            : 'border-zinc-800 bg-zinc-900/50 opacity-50'
+                            ? 'border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/5 shadow-sm dark:shadow-indigo-500/5' 
+                            : 'border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-zinc-900/50 opacity-60'
                         }`}
                       >
                         <div className="flex items-center gap-3">
-                          <Bell className={`h-5 w-5 ${al.isActive ? 'text-indigo-400 animate-pulse' : 'text-zinc-500'}`} />
+                          <Bell className={`h-5 w-5 ${al.isActive ? 'text-indigo-600 dark:text-indigo-400 animate-pulse' : 'text-slate-400 dark:text-zinc-500'}`} />
                           <div>
-                            <span className="text-lg font-bold text-white font-mono">{al.time}</span>
-                            <span className="text-xs text-zinc-400 block mt-0.5">{al.label}</span>
+                            <span className="text-lg font-bold text-slate-900 dark:text-white font-mono">{al.time}</span>
+                            <span className="text-xs text-slate-500 dark:text-zinc-400 block mt-0.5">{al.label}</span>
                           </div>
                         </div>
 
@@ -605,7 +605,7 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
                             id={`alarm-toggle-btn-${al.id}`}
                             onClick={() => handleToggleAlarm(al.id, al.isActive)}
                             className={`relative inline-flex h-5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 outline-none ${
-                              al.isActive ? 'bg-indigo-600' : 'bg-zinc-750'
+                              al.isActive ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-zinc-750'
                             }`}
                           >
                             <span
@@ -619,7 +619,7 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
                           <button
                             id={`alarm-delete-btn-${al.id}`}
                             onClick={() => handleDeleteAlarm(al.id)}
-                            className="rounded-md p-2 text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-colors"
+                            className="rounded-md p-2 text-slate-400 hover:text-red-600 hover:bg-slate-100 dark:text-zinc-500 dark:hover:text-red-400 dark:hover:bg-zinc-800 transition-colors"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -635,8 +635,8 @@ export default function ExtraTools({ toolType, currentUser }: ExtraToolsProps) {
 
         {/* Success toast notification */}
         {success && (
-          <div className="fixed bottom-6 right-6 z-50 rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-4 text-xs text-emerald-400 flex items-center gap-2 animate-fadeIn shadow-lg shadow-emerald-500/5">
-            <Check className="h-4 w-4 text-emerald-400" />
+          <div className="fixed bottom-6 right-6 z-50 rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-4 text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-2 animate-fadeIn shadow-lg shadow-emerald-500/5">
+            <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             <span className="font-bold">{success}</span>
           </div>
         )}

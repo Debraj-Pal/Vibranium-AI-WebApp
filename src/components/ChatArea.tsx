@@ -99,6 +99,7 @@ If you have specific code snippet requirements, please specify the language or f
 }
 
 const TOP_AI_MODELS = [
+  { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', isFree: true, tag: 'Free' },
   { id: 'gemini-3-6-flash', name: 'Gemini 3.6 Flash', isFree: true, tag: 'Free' },
   { id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash', isFree: true, tag: 'Free' },
   { id: 'gemini-3-5-flash-lite', name: 'Gemini 3.5 Flash Lite', isFree: true, tag: 'Free' },
@@ -107,6 +108,7 @@ const TOP_AI_MODELS = [
   { id: 'sonar-2', name: 'Sonar 2', isFree: false, tag: 'Pro' },
   { id: 'gpt-5-6-terra', name: 'GPT-5.6 Terra', isFree: false, tag: 'Pro' },
   { id: 'gpt-oss', name: 'GPT-OSS (OpenAI)', isFree: false, tag: 'Pro' },
+  { id: 'gemini-4-argon', name: 'Gemini 4 Argon', isFree: false, tag: 'Max' },
   { id: 'gpt-5-6-sol', name: 'GPT-5.6 Sol', isFree: false, tag: 'Max' },
   { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', isFree: false, tag: 'Pro' },
   { id: 'claude-opus-5', name: 'Claude Opus 5', isFree: false, tag: 'Max' },
@@ -1276,17 +1278,37 @@ ${generateSmartOfflineFallback(textToSend)}`;
           showToast("Gemini API Error occurred");
         }
       } else if (response) {
-        const data = await response.json();
-        const responseText = data.content || 'An error occurred during response parsing.';
+        let data: any = null;
+        try {
+          const contentType = response.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            data = await response.json();
+          } else {
+            const rawText = await response.text();
+            if (rawText.trim().startsWith('<') || rawText.includes('<!doctype')) {
+              throw new Error('Backend returned an unexpected HTML page instead of JSON. Please try again.');
+            }
+            data = JSON.parse(rawText);
+          }
+        } catch (parseErr: any) {
+          console.error("API response parsing failed:", parseErr);
+          const rawErr = parseErr.message || '';
+          const cleanMsg = rawErr.includes('Unexpected token') || rawErr.includes('<!doctype')
+            ? 'Backend returned an unexpected response. Please try sending your query again.'
+            : rawErr;
+          throw new Error(cleanMsg);
+        }
+
+        const responseText = data?.content || 'An error occurred during response formulation.';
         await addMessageToDatabase(
           chatId, 
           'assistant', 
           responseText, 
-          data.modelUsed || 'gemini-3.5-flash', 
-          data.sources || [],
+          data?.modelUsed || 'gemini-3.5-flash', 
+          data?.sources || [],
           undefined,
-          data.isImage,
-          data.imageUrl
+          data?.isImage,
+          data?.imageUrl
         );
         triggerTTSIfNeeded(responseText);
       }
@@ -1295,7 +1317,10 @@ ${generateSmartOfflineFallback(textToSend)}`;
         return;
       }
       console.error(err);
-      const errText = err.message || 'An error occurred during communication.';
+      let errText = err.message || 'An error occurred during communication.';
+      if (errText.includes('<!doctype') || errText.includes("Unexpected token '<'")) {
+        errText = 'Server communication error: Backend returned an HTML page. Please try again.';
+      }
       setError(errText);
     } finally {
       abortControllerRef.current = null;
@@ -1433,12 +1458,12 @@ ${generateSmartOfflineFallback(textToSend)}`;
         <button
           type="button"
           onClick={() => setIsModelDropdownOpen(!isModelDropdownOpen)}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800/80 hover:bg-zinc-800 border border-zinc-700/60 text-xs text-zinc-300 font-medium transition-all cursor-pointer shadow-sm"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs text-slate-800 dark:bg-zinc-800/80 dark:hover:bg-zinc-800 dark:border-zinc-700/60 dark:text-zinc-300 font-medium transition-all cursor-pointer shadow-sm"
           title="Select AI Model"
         >
-          <Cpu className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+          <Cpu className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
           <span className="truncate max-w-[110px] sm:max-w-[150px]">{selectedModelObj.name}</span>
-          <ChevronDown className="h-3 w-3 text-zinc-400 shrink-0" />
+          <ChevronDown className="h-3 w-3 text-slate-500 dark:text-zinc-400 shrink-0" />
         </button>
 
         {isModelDropdownOpen && (
@@ -1454,15 +1479,15 @@ ${generateSmartOfflineFallback(textToSend)}`;
               id="model-dropdown-container"
               className={`absolute right-0 ${
                 position === 'down' ? 'top-full mt-2' : 'bottom-full mb-2'
-              } w-64 rounded-xl bg-[#18191c] border border-zinc-800 shadow-2xl z-40 p-1.5 text-xs`}
+              } w-64 rounded-xl bg-white dark:bg-[#18191c] border border-slate-200 dark:border-zinc-800 shadow-2xl z-40 p-1.5 text-xs text-slate-800 dark:text-zinc-200`}
             >
-              <div className="px-2.5 py-1.5 border-b border-zinc-800 text-[11px] font-semibold text-zinc-400">
+              <div className="px-2.5 py-1.5 border-b border-slate-200 dark:border-zinc-800 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                 <span>Select AI Model</span>
               </div>
               <div 
                 id="model-dropdown-scroll-list"
                 onScroll={() => hoveredModelId && updatePopoverPosition(hoveredModelId)}
-                className="py-1 max-h-[212px] overflow-y-auto space-y-0.5 pr-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-[#2c2e4e] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb:hover]:bg-[#3b3d68] [&::-webkit-scrollbar-track]:bg-transparent"
+                className="py-1 max-h-[212px] overflow-y-auto space-y-0.5 pr-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-300 dark:[&::-webkit-scrollbar-thumb]:bg-[#2c2e4e] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-transparent"
               >
                 {TOP_AI_MODELS.map((model) => {
                   const isLocked = !model.isFree && (
@@ -1497,8 +1522,8 @@ ${generateSmartOfflineFallback(textToSend)}`;
                       }}
                       className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-indigo-600/20 text-white font-medium border border-indigo-500/30'
-                          : 'text-zinc-300 hover:bg-zinc-800/70 hover:text-white'
+                          ? 'bg-indigo-50 dark:bg-indigo-600/20 text-indigo-700 dark:text-white font-medium border border-indigo-200 dark:border-indigo-500/30'
+                          : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/70 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       <div className="flex items-center gap-2 truncate">
@@ -1507,21 +1532,21 @@ ${generateSmartOfflineFallback(textToSend)}`;
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span className={`text-[10px] px-1.5 py-0.2 rounded font-semibold ${
                           model.isFree 
-                            ? 'bg-zinc-800 text-zinc-400' 
+                            ? 'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-zinc-800 dark:text-zinc-400 dark:border-transparent' 
                             : model.tag === 'Max'
-                            ? 'bg-[#18191c] text-purple-300 border border-purple-800/40'
-                            : 'bg-indigo-950 text-indigo-400 border border-indigo-800/50'
+                            ? 'bg-purple-50 text-purple-700 border border-purple-200 dark:bg-[#18191c] dark:text-purple-300 dark:border-purple-800/40'
+                            : 'bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950 dark:text-indigo-400 dark:border-indigo-800/50'
                         }`}>
                           {model.tag}
                         </span>
-                        {isLocked && <Zap className="h-3 w-3 text-amber-400" />}
+                        {isLocked && <Zap className="h-3 w-3 text-amber-500 dark:text-amber-400" />}
                       </div>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Hover Popover Card beside Model Dropdown (Positioned on the RIGHT with dynamic vertical alignment & hover bridge) */}
+              {/* Hover Popover Card beside Model Dropdown */}
               {(() => {
                 if (!hoveredModelId) return null;
                 const hoveredModel = TOP_AI_MODELS.find(m => m.id === hoveredModelId);
@@ -1530,7 +1555,6 @@ ${generateSmartOfflineFallback(textToSend)}`;
                   userPlan === 'free' || (userPlan === 'pro' && hoveredModel.tag === 'Max')
                 );
 
-                // Show popover if user is signed out OR if user hovering a locked model, but only for paid (non-free) models
                 const shouldShowPopover = hoveredModel && !hoveredModel.isFree && (!currentUser || isHoveredLocked);
                 if (!shouldShowPopover) return null;
 
@@ -1544,20 +1568,20 @@ ${generateSmartOfflineFallback(textToSend)}`;
                   >
                     <div 
                       id="model-hover-upgrade-popover"
-                      className="w-64 rounded-2xl bg-[#18191c] border border-zinc-800 shadow-2xl p-4 text-left"
+                      className="w-64 rounded-2xl bg-white dark:bg-[#18191c] border border-slate-200 dark:border-zinc-800 shadow-2xl p-4 text-left"
                     >
-                      <h4 className="text-sm font-bold text-white mb-1.5 leading-snug">
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-1.5 leading-snug">
                         {!currentUser 
                           ? 'Access the top AI models'
                           : hoveredModel?.tag === 'Max'
                           ? 'Access Max tier models'
                           : 'Access Pro AI models'}
                       </h4>
-                      <p className="text-xs text-zinc-400 mb-4 leading-relaxed">
+                      <p className="text-xs text-slate-600 dark:text-zinc-400 mb-4 leading-relaxed">
                         {!currentUser 
                           ? 'Access the latest AI models from OpenAI, Anthropic (Claude) and more'
                           : hoveredModel?.tag === 'Max'
-                          ? 'Upgrade to Max plan to access ultra-capable models like GPT-5.6 Sol, Claude Opus 5, and Nemotron 3 Ultra'
+                          ? 'Upgrade to Max plan to access ultra-capable models like Gemini 4 Argon, GPT-5.6 Sol, Claude Opus 5, and Nemotron 3 Ultra'
                           : 'Upgrade plan to access the latest AI models from OpenAI, Anthropic (Claude) and more'}
                       </p>
                       <button
@@ -1616,13 +1640,13 @@ ${generateSmartOfflineFallback(textToSend)}`;
             <button
               id="chat-header-upgrade-btn"
               onClick={onOpenUpgrade}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-indigo-500/10 to-purple-500/10 hover:from-indigo-500/20 hover:to-purple-500/20 border border-indigo-500/30 text-indigo-300 hover:text-white text-xs font-semibold transition-all cursor-pointer shadow-sm"
-              title="Upgrade Plan"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-600 hover:from-indigo-500 hover:via-purple-500 hover:to-indigo-500 border border-indigo-400/50 text-white shadow-md shadow-indigo-500/25 text-xs font-bold transition-all cursor-pointer hover:scale-[1.02] active:scale-95"
+              title="Subscription Plan"
             >
-              <Sparkles className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
-              <span className="capitalize">{userPlan} Plan</span>
+              <Sparkles className="h-3.5 w-3.5 text-white shrink-0 drop-shadow-[0_0_6px_rgba(255,255,255,0.8)]" />
+              <span className="capitalize text-white font-bold tracking-wide">{userPlan} Plan</span>
               {userPlan === 'free' && (
-                <span className="bg-indigo-600 text-white text-[9px] px-1.5 py-0.2 rounded font-bold uppercase ml-0.5">
+                <span className="bg-white/20 text-white text-[9px] px-1.5 py-0.5 rounded-full font-extrabold uppercase ml-0.5 backdrop-blur-xs">
                   Upgrade
                 </span>
               )}
@@ -1930,7 +1954,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
       )}
 
       {/* Floating Action / Text Bar Area */}
-      <div className="p-3 md:p-6 bg-[#0d0d0d] z-10 shrink-0 safe-pb">
+      <div className="p-3 md:p-6 bg-slate-50 dark:bg-[#0d0d0d] z-10 shrink-0 safe-pb">
         
         {/* Hidden file input for Upload files */}
         <input 
@@ -1943,16 +1967,16 @@ ${generateSmartOfflineFallback(textToSend)}`;
 
         {/* Attached file visual preview chip */}
         {attachedFile && (
-          <div className="group max-w-3xl mx-auto mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-indigo-950/40 border border-indigo-900/40 text-xs text-indigo-300">
+          <div className="group max-w-3xl mx-auto mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/40 text-xs text-indigo-700 dark:text-indigo-300">
             <div className="flex items-center gap-2 truncate">
-              <Paperclip className="h-3.5 w-3.5 text-indigo-400 shrink-0 animate-bounce" />
+              <Paperclip className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400 shrink-0 animate-bounce" />
               <span className="truncate font-medium">{attachedFile.name}</span>
-              <span className="text-[10px] text-indigo-400/70 font-mono">({Math.round((attachedFile.content?.length || 0) / 1024 * 10) / 10} KB read)</span>
+              <span className="text-[10px] text-indigo-600/70 dark:text-indigo-400/70 font-mono">({Math.round((attachedFile.content?.length || 0) / 1024 * 10) / 10} KB read)</span>
             </div>
             <button
               type="button"
               onClick={() => setAttachedFile(null)}
-              className="w-0 opacity-0 overflow-hidden group-hover:w-4 group-hover:opacity-100 transition-all duration-200 ml-0 group-hover:ml-1 flex items-center justify-center p-0 rounded-full hover:bg-rose-500/20 text-rose-400 hover:text-white cursor-pointer shrink-0"
+              className="w-0 opacity-0 overflow-hidden group-hover:w-4 group-hover:opacity-100 transition-all duration-200 ml-0 group-hover:ml-1 flex items-center justify-center p-0 rounded-full hover:bg-rose-500/20 text-rose-500 dark:text-rose-400 hover:text-white cursor-pointer shrink-0"
               title="Remove attachment"
             >
               <X className="h-3 w-3 shrink-0" />
@@ -1965,10 +1989,10 @@ ${generateSmartOfflineFallback(textToSend)}`;
           className="relative max-w-3xl mx-auto"
         >
           {isListening ? (
-            <div className={`w-full rounded-full border bg-[#111111] shadow-2xl py-2 md:py-2.5 pl-4 pr-3 flex flex-row items-center justify-between gap-2 md:gap-3 animate-fadeIn transition-all duration-300 ${
+            <div className={`w-full rounded-full border bg-white dark:bg-[#111111] shadow-2xl py-2 md:py-2.5 pl-4 pr-3 flex flex-row items-center justify-between gap-2 md:gap-3 animate-fadeIn transition-all duration-300 ${
               loadingResponse 
                 ? 'border-indigo-600/70 shadow-[0_0_22px_rgba(124,58,237,0.5)] ring-1 ring-indigo-500/30 animate-pulse' 
-                : 'border-zinc-800 focus-within:border-zinc-700'
+                : 'border-slate-200 dark:border-zinc-800 focus-within:border-zinc-700'
             }`}>
               {/* Left Side: Plus icon dropdown for web search, deep research, and files */}
               <div className="flex items-center shrink-0">
@@ -1977,16 +2001,16 @@ ${generateSmartOfflineFallback(textToSend)}`;
                     id="chat-voice-plus-trigger"
                     type="button"
                     onClick={() => setIsPlusDropdownOpen(!isPlusDropdownOpen)}
-                    className="flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 transition-colors cursor-pointer"
+                    className="flex items-center justify-center h-8 w-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:border-zinc-800 dark:text-zinc-300 transition-colors cursor-pointer"
                     title="Add search tools or attach files"
                   >
-                    <Plus className={`h-4.5 w-4.5 transition-transform duration-200 ${isPlusDropdownOpen ? 'rotate-45 text-indigo-400' : ''}`} />
+                    <Plus className={`h-4.5 w-4.5 transition-transform duration-200 ${isPlusDropdownOpen ? 'rotate-45 text-indigo-500 dark:text-indigo-400' : ''}`} />
                   </button>
 
                   {isPlusDropdownOpen && (
                     <>
                       <div className="fixed inset-0 z-40" onClick={() => setIsPlusDropdownOpen(false)} />
-                      <div className="absolute left-0 bottom-full mb-3 w-56 rounded-xl bg-zinc-900/95 backdrop-blur border border-zinc-800 shadow-2xl p-2 z-50 flex flex-col gap-1">
+                      <div className="absolute left-0 bottom-full mb-3 w-56 rounded-xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur border border-slate-200 dark:border-zinc-800 shadow-2xl p-2 z-50 flex flex-col gap-1 text-slate-800 dark:text-zinc-200">
                         
                         {/* Web Search button */}
                         <button
@@ -2001,18 +2025,18 @@ ${generateSmartOfflineFallback(textToSend)}`;
                           }}
                           className={`w-full flex items-center justify-between p-2 rounded-lg transition-all text-xs font-semibold ${
                             webSearchEnabled 
-                              ? 'bg-indigo-950/60 border border-indigo-500/20 text-[#a78bfa]' 
-                              : 'text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent'
+                              ? 'bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-500/20 text-indigo-700 dark:text-[#a78bfa]' 
+                              : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent'
                           }`}
                         >
                           <div className="flex items-center gap-2.5">
-                            <Globe className={`h-4 w-4 ${webSearchEnabled ? 'text-[#a78bfa]' : 'text-zinc-400'}`} />
+                            <Globe className={`h-4 w-4 ${webSearchEnabled ? 'text-indigo-600 dark:text-[#a78bfa]' : 'text-slate-400 dark:text-zinc-400'}`} />
                             <div className="text-left">
                               <div>Web Search</div>
-                              <div className="text-[9px] font-normal text-zinc-500">Enable real-time search grounding</div>
+                              <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Enable real-time search grounding</div>
                             </div>
                           </div>
-                          {webSearchEnabled && <Check className="h-3.5 w-3.5 text-[#a78bfa] shrink-0" />}
+                          {webSearchEnabled && <Check className="h-3.5 w-3.5 text-indigo-600 dark:text-[#a78bfa] shrink-0" />}
                         </button>
 
                         {/* Deep Research button */}
@@ -2028,18 +2052,18 @@ ${generateSmartOfflineFallback(textToSend)}`;
                           }}
                           className={`w-full flex items-center justify-between p-2 rounded-lg transition-all text-xs font-semibold ${
                             deepResearchEnabled 
-                              ? 'bg-purple-950/60 border border-purple-500/20 text-purple-300' 
-                              : 'text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent'
+                              ? 'bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-500/20 text-purple-700 dark:text-purple-300' 
+                              : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent'
                           }`}
                         >
                           <div className="flex items-center gap-2.5">
-                            <Compass className={`h-4 w-4 ${deepResearchEnabled ? 'text-purple-400' : 'text-zinc-400'}`} />
+                            <Compass className={`h-4 w-4 ${deepResearchEnabled ? 'text-purple-600 dark:text-purple-400' : 'text-slate-400 dark:text-zinc-400'}`} />
                             <div className="text-left">
                               <div>Deep Research</div>
-                              <div className="text-[9px] font-normal text-zinc-500">Exhaustive reasoning report</div>
+                              <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Exhaustive reasoning report</div>
                             </div>
                           </div>
-                          {deepResearchEnabled && <Check className="h-3.5 w-3.5 text-purple-400 shrink-0" />}
+                          {deepResearchEnabled && <Check className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400 shrink-0" />}
                         </button>
 
                         {/* Maps Grounding button */}
@@ -2058,21 +2082,21 @@ ${generateSmartOfflineFallback(textToSend)}`;
                           }}
                           className={`w-full flex items-center justify-between p-2 rounded-lg transition-all text-xs font-semibold ${
                             mapsGroundingEnabled 
-                              ? 'bg-emerald-950/60 border border-emerald-500/20 text-emerald-400' 
-                              : 'text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400' 
+                              : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent'
                           }`}
                         >
                           <div className="flex items-center gap-2.5">
-                            <Map className={`h-4 w-4 ${mapsGroundingEnabled ? 'text-emerald-400' : 'text-zinc-400'}`} />
+                            <Map className={`h-4 w-4 ${mapsGroundingEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-zinc-400'}`} />
                             <div className="text-left">
                               <div>Google Maps</div>
-                              <div className="text-[9px] font-normal text-zinc-500">Inject dynamic Maps and Location data</div>
+                              <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Inject dynamic Maps and Location data</div>
                             </div>
                           </div>
-                          {mapsGroundingEnabled && <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
+                          {mapsGroundingEnabled && <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
                         </button>
 
-                        <div className="h-px bg-zinc-800/65 my-1" />
+                        <div className="h-px bg-slate-200 dark:bg-zinc-800/65 my-1" />
 
                         {/* Upload Files button */}
                         <button
@@ -2082,12 +2106,12 @@ ${generateSmartOfflineFallback(textToSend)}`;
                             fileInputRef.current?.click();
                             setIsPlusDropdownOpen(false);
                           }}
-                          className="w-full flex items-center gap-2.5 p-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent transition-all text-xs font-semibold"
+                          className="w-full flex items-center gap-2.5 p-2 rounded-lg text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent transition-all text-xs font-semibold"
                         >
-                          <Paperclip className="h-4 w-4 text-zinc-400" />
+                          <Paperclip className="h-4 w-4 text-slate-500 dark:text-zinc-400" />
                           <div className="text-left">
                             <div>Upload files</div>
-                            <div className="text-[9px] font-normal text-zinc-500">Support desktop & mobile explorers</div>
+                            <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Support desktop & mobile explorers</div>
                           </div>
                         </button>
 
@@ -2101,7 +2125,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
               <div className="flex-1 min-w-0 flex flex-col items-center justify-center py-0.5">
                 <VoiceVisualizer isListening={isListening} isPaused={isVoicePaused} />
                 {input && (
-                  <p className="text-[11px] text-zinc-400 font-medium truncate max-w-full px-2 mt-1 select-all animate-fadeIn" title={input}>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium truncate max-w-full px-2 mt-1 select-all animate-fadeIn" title={input}>
                     {input}
                   </p>
                 )}
@@ -2116,12 +2140,12 @@ ${generateSmartOfflineFallback(textToSend)}`;
                   onClick={toggleVoicePause}
                   className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 transition-all ${
                     isVoicePaused 
-                      ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-600/35 animate-pulse' 
-                      : 'bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-700'
+                      ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/35 animate-pulse' 
+                      : 'bg-slate-100 border border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-200 dark:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-700'
                   }`}
                   title={isVoicePaused ? 'Resume voice capture' : 'Pause voice capture'}
                 >
-                  {isVoicePaused ? <Play className="h-4 w-4 fill-current text-emerald-400" /> : <Pause className="h-4 w-4 fill-current text-white" />}
+                  {isVoicePaused ? <Play className="h-4 w-4 fill-current text-emerald-600 dark:text-emerald-400" /> : <Pause className="h-4 w-4 fill-current text-slate-800 dark:text-white" />}
                 </button>
 
                 {/* Finish / Accept Button (between pause and send) */}
@@ -2137,10 +2161,10 @@ ${generateSmartOfflineFallback(textToSend)}`;
                       } catch (err) {}
                     }
                   }}
-                  className="flex items-center justify-center h-8 w-8 rounded-full bg-zinc-850 hover:bg-zinc-750 border border-zinc-800 text-zinc-400 hover:text-emerald-400 transition-colors cursor-pointer"
+                  className="flex items-center justify-center h-8 w-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-600 hover:text-emerald-600 dark:bg-zinc-850 dark:hover:bg-zinc-750 dark:border-zinc-800 dark:text-zinc-400 dark:hover:text-emerald-400 transition-colors cursor-pointer"
                   title="Accept voice capture"
                 >
-                  <Check className="h-4 w-4 text-zinc-400 hover:text-emerald-400" />
+                  <Check className="h-4 w-4 text-slate-500 hover:text-emerald-600 dark:text-zinc-400 dark:hover:text-emerald-400" />
                 </button>
 
                 {/* Send / Stop Action */}
@@ -2148,7 +2172,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
                   id="chat-submit-btn"
                   type="submit"
                   disabled={loadingResponse || !input.trim()}
-                  className="h-8 w-8 rounded-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-600/20 text-white disabled:text-zinc-500 shadow-lg shadow-indigo-600/20 transition-all hover:scale-105 active:scale-95 disabled:hover:scale-100 disabled:active:scale-100 flex items-center justify-center cursor-pointer"
+                  className="h-8 w-8 rounded-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-600/20 text-white disabled:text-slate-400 dark:disabled:text-zinc-500 shadow-lg shadow-indigo-600/20 transition-all hover:scale-105 active:scale-95 disabled:hover:scale-100 disabled:active:scale-100 flex items-center justify-center cursor-pointer"
                   title="Send transcript"
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -2157,10 +2181,10 @@ ${generateSmartOfflineFallback(textToSend)}`;
             </div>
           ) : (
             /* Perplexity-style prompt container: input text bar on top above features */
-            <div className={`w-full border bg-[#111111] shadow-2xl rounded-2xl md:rounded-[24px] flex flex-col p-3.5 md:p-4 gap-3 transition-all duration-300 ${
+            <div className={`w-full border bg-white dark:bg-[#111111] shadow-2xl rounded-2xl md:rounded-[24px] flex flex-col p-3.5 md:p-4 gap-3 transition-all duration-300 ${
               loadingResponse 
                 ? 'border-indigo-600/70 shadow-[0_0_22px_rgba(124,58,237,0.5)] ring-1 ring-indigo-500/30 animate-pulse' 
-                : 'border-zinc-800 focus-within:border-zinc-700 hover:border-zinc-700/80'
+                : 'border-slate-200 dark:border-zinc-800 focus-within:border-indigo-400 dark:focus-within:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-700/80'
             }`}>
             
               {/* Top Row: Full width input text bar */}
@@ -2170,6 +2194,10 @@ ${generateSmartOfflineFallback(textToSend)}`;
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
                   placeholder={
                     imageModeEnabled
                       ? "Describe the image you want Vibranium to create..."
@@ -2184,12 +2212,12 @@ ${generateSmartOfflineFallback(textToSend)}`;
                               : "Ask anything..."
                   }
                   disabled={loadingResponse}
-                  className="w-full bg-transparent text-sm md:text-base text-white placeholder-zinc-500 outline-none font-medium py-1 px-1"
+                  className="w-full bg-transparent text-sm md:text-base text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 outline-none font-medium py-1 px-1 selection:bg-indigo-600 selection:text-white"
                 />
               </div>
 
               {/* Bottom Row: Controls bar with Plus Icon & Badges on Left, Model Select, Dictation, & Send on Right */}
-              <div className="flex items-center justify-between w-full pt-2 border-t border-zinc-900/60">
+              <div className="flex items-center justify-between w-full pt-2 border-t border-slate-200 dark:border-zinc-900/60">
                 
                 {/* Left Side: Plus Icon dropdown & Active feature badges */}
                 <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
@@ -2198,16 +2226,16 @@ ${generateSmartOfflineFallback(textToSend)}`;
                       id="chat-plus-trigger"
                       type="button"
                       onClick={() => setIsPlusDropdownOpen(!isPlusDropdownOpen)}
-                      className="flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 transition-colors cursor-pointer"
+                      className="flex items-center justify-center h-8 w-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:border-zinc-800 dark:text-zinc-300 transition-colors cursor-pointer"
                       title="Add search tools or attach files"
                     >
-                      <Plus className={`h-4.5 w-4.5 transition-transform duration-200 ${isPlusDropdownOpen ? 'rotate-45 text-indigo-400' : ''}`} />
+                      <Plus className={`h-4.5 w-4.5 transition-transform duration-200 ${isPlusDropdownOpen ? 'rotate-45 text-indigo-500 dark:text-indigo-400' : ''}`} />
                     </button>
 
                     {isPlusDropdownOpen && (
                       <>
                         <div className="fixed inset-0 z-40" onClick={() => setIsPlusDropdownOpen(false)} />
-                        <div className="absolute left-0 bottom-full mb-3 w-56 rounded-xl bg-zinc-900/95 backdrop-blur border border-zinc-800 shadow-2xl p-2 z-50 flex flex-col gap-1">
+                        <div className="absolute left-0 bottom-full mb-3 w-56 rounded-xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur border border-slate-200 dark:border-zinc-800 shadow-2xl p-2 z-50 flex flex-col gap-1 text-slate-800 dark:text-zinc-200">
                           
                           {/* Web Search button */}
                           <button
@@ -2226,18 +2254,18 @@ ${generateSmartOfflineFallback(textToSend)}`;
                             }}
                             className={`w-full flex items-center justify-between p-2 rounded-lg transition-all text-xs font-semibold ${
                               webSearchEnabled 
-                                ? 'bg-indigo-950/60 border border-indigo-500/20 text-[#a78bfa]' 
-                                : 'text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent'
+                                ? 'bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-500/20 text-indigo-700 dark:text-[#a78bfa]' 
+                                : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent'
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
-                              <Globe className={`h-4 w-4 ${webSearchEnabled ? 'text-[#a78bfa]' : 'text-zinc-400'}`} />
+                              <Globe className={`h-4 w-4 ${webSearchEnabled ? 'text-indigo-600 dark:text-[#a78bfa]' : 'text-slate-500 dark:text-zinc-400'}`} />
                               <div className="text-left">
                                 <div>Web Search</div>
-                                <div className="text-[9px] font-normal text-zinc-500">Enable real-time search grounding</div>
+                                <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Enable real-time search grounding</div>
                               </div>
                             </div>
-                            {webSearchEnabled && <Check className="h-3.5 w-3.5 text-[#a78bfa] shrink-0" />}
+                            {webSearchEnabled && <Check className="h-3.5 w-3.5 text-indigo-600 dark:text-[#a78bfa] shrink-0" />}
                           </button>
 
                           {/* Deep Research button */}
@@ -2257,18 +2285,18 @@ ${generateSmartOfflineFallback(textToSend)}`;
                             }}
                             className={`w-full flex items-center justify-between p-2 rounded-lg transition-all text-xs font-semibold ${
                               deepResearchEnabled 
-                                ? 'bg-purple-950/60 border border-purple-500/20 text-purple-300' 
-                                : 'text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent'
+                                ? 'bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-500/20 text-purple-700 dark:text-purple-300' 
+                                : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent'
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
-                              <Compass className={`h-4 w-4 ${deepResearchEnabled ? 'text-purple-400' : 'text-zinc-400'}`} />
+                              <Compass className={`h-4 w-4 ${deepResearchEnabled ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500 dark:text-zinc-400'}`} />
                               <div className="text-left">
                                 <div>Deep Research</div>
-                                <div className="text-[9px] font-normal text-zinc-500">Exhaustive reasoning report</div>
+                                <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Exhaustive reasoning report</div>
                               </div>
                             </div>
-                            {deepResearchEnabled && <Check className="h-3.5 w-3.5 text-purple-400 shrink-0" />}
+                            {deepResearchEnabled && <Check className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400 shrink-0" />}
                           </button>
 
                           {/* Thinking Mode button */}
@@ -2288,18 +2316,18 @@ ${generateSmartOfflineFallback(textToSend)}`;
                             }}
                             className={`w-full flex items-center justify-between p-2 rounded-lg transition-all text-xs font-semibold ${
                               thinkingModeEnabled 
-                                ? 'bg-amber-950/60 border border-amber-500/20 text-amber-400' 
-                                : 'text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent'
+                                ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-500/20 text-amber-700 dark:text-amber-400' 
+                                : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent'
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
-                              <Brain className={`h-4 w-4 ${thinkingModeEnabled ? 'text-amber-400' : 'text-zinc-400'}`} />
+                              <Brain className={`h-4 w-4 ${thinkingModeEnabled ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-zinc-400'}`} />
                               <div className="text-left">
                                 <div>Thinking Mode</div>
-                                <div className="text-[9px] font-normal text-zinc-500">Advanced step-by-step reasoning</div>
+                                <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Advanced step-by-step reasoning</div>
                               </div>
                             </div>
-                            {thinkingModeEnabled && <Check className="h-3.5 w-3.5 text-amber-400 shrink-0" />}
+                            {thinkingModeEnabled && <Check className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
                           </button>
 
                           {/* Create Image button */}
@@ -2319,18 +2347,18 @@ ${generateSmartOfflineFallback(textToSend)}`;
                             }}
                             className={`w-full flex items-center justify-between p-2 rounded-lg transition-all text-xs font-semibold ${
                               imageModeEnabled 
-                                ? 'bg-emerald-950/60 border border-emerald-500/20 text-emerald-400' 
-                                : 'text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400' 
+                                : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent'
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
-                              <Image className={`h-4 w-4 ${imageModeEnabled ? 'text-emerald-400' : 'text-zinc-400'}`} />
+                              <Image className={`h-4 w-4 ${imageModeEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-zinc-400'}`} />
                               <div className="text-left">
                                 <div>Create Image</div>
-                                <div className="text-[9px] font-normal text-zinc-500">Generate creative visual art</div>
+                                <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Generate creative visual art</div>
                               </div>
                             </div>
-                            {imageModeEnabled && <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
+                            {imageModeEnabled && <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
                           </button>
 
                           {/* Maps Grounding button */}
@@ -2350,21 +2378,21 @@ ${generateSmartOfflineFallback(textToSend)}`;
                             }}
                             className={`w-full flex items-center justify-between p-2 rounded-lg transition-all text-xs font-semibold ${
                               mapsGroundingEnabled 
-                                ? 'bg-emerald-950/60 border border-emerald-500/20 text-emerald-400' 
-                                : 'text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400' 
+                                : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent'
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
-                              <Map className={`h-4 w-4 ${mapsGroundingEnabled ? 'text-emerald-400' : 'text-zinc-400'}`} />
+                              <Map className={`h-4 w-4 ${mapsGroundingEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-zinc-400'}`} />
                               <div className="text-left">
                                 <div>Google Maps</div>
-                                <div className="text-[9px] font-normal text-zinc-500">Inject dynamic Maps and Location data</div>
+                                <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Inject dynamic Maps and Location data</div>
                               </div>
                             </div>
-                            {mapsGroundingEnabled && <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
+                            {mapsGroundingEnabled && <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
                           </button>
 
-                          <div className="h-px bg-zinc-800/65 my-1" />
+                          <div className="h-px bg-slate-200 dark:bg-zinc-800/65 my-1" />
 
                           {/* Upload Files button */}
                           <button
@@ -2374,12 +2402,12 @@ ${generateSmartOfflineFallback(textToSend)}`;
                               fileInputRef.current?.click();
                               setIsPlusDropdownOpen(false);
                             }}
-                            className="w-full flex items-center gap-2.5 p-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800 border border-transparent transition-all text-xs font-semibold"
+                            className="w-full flex items-center gap-2.5 p-2 rounded-lg text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 border border-transparent transition-all text-xs font-semibold"
                           >
-                            <Paperclip className="h-4 w-4 text-zinc-400" />
+                            <Paperclip className="h-4 w-4 text-slate-500 dark:text-zinc-400" />
                             <div className="text-left">
                               <div>Upload files</div>
-                              <div className="text-[9px] font-normal text-zinc-500">Support desktop & mobile explorers</div>
+                              <div className="text-[9px] font-normal text-slate-500 dark:text-zinc-500">Support desktop & mobile explorers</div>
                             </div>
                           </button>
 

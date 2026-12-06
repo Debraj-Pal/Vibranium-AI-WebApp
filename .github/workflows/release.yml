@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   create-release:
-    name: 'Build and Publish Release'
+    name: 'Build and Publish Web Release'
     runs-on: ubuntu-latest
 
     steps:
@@ -26,27 +26,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '21'
-
       - name: Setup Node.js Runtime
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22.x'
           cache: 'npm'
-
-      - name: Restore Gradle Cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
 
       - name: Install Node Dependencies
         run: npm ci || npm install --legacy-peer-deps
@@ -59,66 +43,7 @@ jobs:
         env:
           NODE_ENV: production
 
-      - name: Sync Capacitor Android
-        run: |
-          if [ ! -d "android" ] || [ ! -f "android/settings.gradle" ] || [ ! -f "android/build.gradle" ]; then
-            echo "Android platform missing or incomplete, initializing Capacitor Android..."
-            rm -rf android
-            npx cap add android
-          fi
-          mkdir -p android/gradle/wrapper
-          if [ ! -f "android/gradle/wrapper/gradle-wrapper.properties" ] || [ ! -s "android/gradle/wrapper/gradle-wrapper.properties" ]; then
-            echo "gradle-wrapper.properties missing or empty. Writing properties..."
-            printf 'distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.3-all.zip\nnetworkTimeout=10000\nvalidateDistributionUrl=true\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n' > android/gradle/wrapper/gradle-wrapper.properties
-          fi
-          if [ ! -f "android/gradle/wrapper/gradle-wrapper.jar" ] || [ ! -s "android/gradle/wrapper/gradle-wrapper.jar" ]; then
-            echo "gradle-wrapper.jar missing or empty. Fetching Gradle Wrapper JAR..."
-            curl -sSL "https://raw.githubusercontent.com/gradle/gradle/master/gradle/wrapper/gradle-wrapper.jar" -o android/gradle/wrapper/gradle-wrapper.jar || true
-          fi
-          if [ -f "android/gradlew" ]; then
-            sed -i 's/\r$//' android/gradlew || true
-            chmod +x android/gradlew || true
-          fi
-          npx cap sync android
-          echo "Generating valid binary Android PNG icons and graphics..."
-          node scripts/generate_android_icons.cjs
-
-      - name: Setup Keystore for Android Signing
-        id: setup_keystore
-        run: |
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            mkdir -p android/app
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/release.keystore
-            echo "HAS_KEYSTORE=true" >> $GITHUB_OUTPUT
-          else
-            echo "HAS_KEYSTORE=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: 'Build Release APK and AAB'
-        run: |
-          cd android
-          mkdir -p gradle/wrapper
-          if [ ! -f "gradle/wrapper/gradle-wrapper.properties" ] || [ ! -s "gradle/wrapper/gradle-wrapper.properties" ]; then
-            echo "gradle-wrapper.properties missing or empty. Writing properties..."
-            printf 'distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.3-all.zip\nnetworkTimeout=10000\nvalidateDistributionUrl=true\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n' > gradle/wrapper/gradle-wrapper.properties
-          fi
-          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ] || [ ! -s "gradle/wrapper/gradle-wrapper.jar" ]; then
-            echo "gradle-wrapper.jar missing. Fetching JAR..."
-            curl -sSL "https://raw.githubusercontent.com/gradle/gradle/master/gradle/wrapper/gradle-wrapper.jar" -o gradle/wrapper/gradle-wrapper.jar || true
-          fi
-          sed -i 's/\r$//' gradlew || true
-          chmod +x gradlew || true
-          if [ "${{ steps.setup_keystore.outputs.HAS_KEYSTORE }}" = "true" ]; then
-            ./gradlew assembleRelease bundleRelease \
-              -Pandroid.injected.signing.store.file=app/release.keystore \
-              -Pandroid.injected.signing.store.password="${{ secrets.ANDROID_STORE_PASSWORD }}" \
-              -Pandroid.injected.signing.key.alias="${{ secrets.ANDROID_KEY_ALIAS }}" \
-              -Pandroid.injected.signing.key.password="${{ secrets.ANDROID_KEY_PASSWORD }}"
-          else
-            ./gradlew assembleRelease bundleRelease
-          fi
-
-      - name: Collect Release Artifacts
+      - name: Package Web Distribution
         run: |
           mkdir -p release-assets
           TAG_NAME="${{ github.ref_name }}"
@@ -126,23 +51,8 @@ jobs:
             TAG_NAME="${{ inputs.version_tag }}"
           fi
           
-          # Find and copy release APK & AAB
-          find android/app/build/outputs/apk/release/ -name "*.apk" -exec cp {} release-assets/VibraniumAI-${TAG_NAME}.apk \; || true
-          find android/app/build/outputs/bundle/release/ -name "*.aab" -exec cp {} release-assets/VibraniumAI-${TAG_NAME}.aab \; || true
-          
-          # Fallback copy if named differently
-          if [ ! -f "release-assets/VibraniumAI-${TAG_NAME}.apk" ]; then
-            find android/app/build/outputs/apk/ -name "*.apk" -exec cp {} release-assets/VibraniumAI-${TAG_NAME}.apk \; || true
-          fi
-          if [ ! -f "release-assets/VibraniumAI-${TAG_NAME}.aab" ]; then
-            find android/app/build/outputs/bundle/ -name "*.aab" -exec cp {} release-assets/VibraniumAI-${TAG_NAME}.aab \; || true
-          fi
-
-          # Also create direct generic copy 'vibranium-ai.apk' for direct README links
-          if [ -f "release-assets/VibraniumAI-${TAG_NAME}.apk" ]; then
-            cp "release-assets/VibraniumAI-${TAG_NAME}.apk" "release-assets/vibranium-ai.apk"
-          fi
-
+          # Create zip of web build artifacts
+          cd dist && zip -r "../release-assets/vibranium-web-${TAG_NAME}.zip" . && cd ..
           ls -la release-assets/
 
       - name: Publish GitHub Release
@@ -154,14 +64,21 @@ jobs:
             ## 🚀 Vibranium AI Production Release ${{ github.ref_name }}
 
             ### What's Changed
-            Automated production build generated by GitHub Actions.
+            Automated production web & PWA build generated by GitHub Actions.
 
-            ### Downloads
-            - **Android APK**: `VibraniumAI-${{ github.ref_name }}.apk`
-            - **Android App Bundle (AAB)**: `VibraniumAI-${{ github.ref_name }}.aab`
+            ### Installation & Access
+            - **Live Web App**: Access directly via your deployed Vercel domain.
+            - **Install as Progressive Web App (PWA)**:
+              - **Desktop (Chrome/Edge)**: Click the **Install Vibranium AI** icon in the address bar or select `⋮ > Cast, save and share > Install Vibranium AI`.
+              - **Android (Chrome)**: Tap `⋮ > Add to Home screen` or `Install app`.
+              - **iOS (Safari)**: Tap `Share > Add to Home Screen`.
+            - **Offline Support**: Full service worker caching with offline fallback capability.
+
+            ### Attached Artifacts
+            - `vibranium-web-${{ github.ref_name }}.zip`: Pre-bundled production web assets.
 
             ---
-            *Built with React, TypeScript, Tailwind CSS, Capacitor, & Vercel.*
+            *Built with React, TypeScript, Tailwind CSS, Vite, & Express.*
           files: |
             release-assets/*
           draft: false

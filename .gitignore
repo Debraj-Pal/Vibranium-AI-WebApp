@@ -7,5 +7,3 @@ coverage/
 .env*
 !.env.example
 firebase-applet-config.json
-!android/gradle/wrapper/gradle-wrapper.jar
-!android/gradle/wrapper/gradle-wrapper.properties

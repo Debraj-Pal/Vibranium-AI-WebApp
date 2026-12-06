@@ -1,49 +1,65 @@
-import { Capacitor } from '@capacitor/core';
-
 /**
- * Native Platform Detection & Capabilities Helper
- * Prepares Vibranium AI for Capacitor Android & iOS native builds while maintaining Web & Vercel deployment.
+ * Platform & PWA Capabilities Detection Helper
+ * Web-first architecture with Progressive Web App (PWA) and standard browser device API support.
  */
 export const NativePlatform = {
-  /** Check if running inside Capacitor native container (Android or iOS) */
-  isNative: (): boolean => Capacitor.isNativePlatform(),
+  /** Check if running inside installed standalone PWA */
+  isStandalonePWA: (): boolean => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as any).standalone === true ||
+      document.referrer.includes('android-app://')
+    );
+  },
+
+  /** Check if running in a native container or standalone app */
+  isNative: (): boolean => {
+    return NativePlatform.isStandalonePWA();
+  },
 
   /** Get specific platform name: 'android' | 'ios' | 'web' */
-  getPlatform: (): string => Capacitor.getPlatform(),
+  getPlatform: (): string => {
+    if (typeof window === 'undefined') return 'web';
+    const ua = navigator.userAgent.toLowerCase();
+    if (/android/.test(ua)) return 'android';
+    if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+    return 'web';
+  },
 
-  /** Check if running on Android device */
-  isAndroid: (): boolean => Capacitor.getPlatform() === 'android',
+  /** Check if running on Android device / browser */
+  isAndroid: (): boolean => {
+    if (typeof window === 'undefined') return false;
+    return /android/i.test(navigator.userAgent);
+  },
 
   /** Check if running on iOS device */
-  isIOS: (): boolean => Capacitor.getPlatform() === 'ios',
+  isIOS: (): boolean => {
+    if (typeof window === 'undefined') return false;
+    return /iphone|ipad|ipod/i.test(navigator.userAgent);
+  },
 
-  /** Check if running as Web App (Vercel / Browser) */
-  isWeb: (): boolean => Capacitor.getPlatform() === 'web',
+  /** Check if running as Web App */
+  isWeb: (): boolean => true,
 
-  /** Safe Haptic feedback trigger abstraction (falls back gracefully on Web) */
+  /** Safe Haptic feedback trigger abstraction via navigator.vibrate */
   hapticImpact: async (style: 'LIGHT' | 'MEDIUM' | 'HEAVY' = 'LIGHT') => {
-    if (Capacitor.isNativePlatform()) {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
       try {
-        // Will connect to @capacitor/haptics when installed
-        if (navigator.vibrate) {
-          navigator.vibrate(style === 'LIGHT' ? 10 : style === 'MEDIUM' ? 25 : 50);
-        }
+        navigator.vibrate(style === 'LIGHT' ? 10 : style === 'MEDIUM' ? 25 : 50);
       } catch (e) {
-        // Safe silent fail on unsupported devices
+        // Safe silent fail
       }
-    } else if (navigator.vibrate) {
-      navigator.vibrate(10);
     }
   },
 
-  /** Native share bridge abstraction */
+  /** Native web share bridge abstraction */
   shareText: async (title: string, text: string, url?: string): Promise<boolean> => {
-    if (navigator.share) {
+    if (typeof navigator !== 'undefined' && navigator.share) {
       try {
-        await navigator.share({ title, text, url });
+        await navigator.share({ title, text, url: url || window.location.href });
         return true;
       } catch (err) {
-        // User cancelled or share API error
         return false;
       }
     }

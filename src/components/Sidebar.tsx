@@ -128,7 +128,7 @@ export default function Sidebar({
           >
             {/* Default state: Shows Atom */}
             <span className="group-hover:opacity-0 transition-opacity duration-200">
-              <Atom className="h-5 w-5 text-white animate-[spin_8s_linear_infinite] drop-shadow-[0_0_8px_rgba(129,140,248,0.8)]" />
+              <Atom className="h-5 w-5 text-white atom-logo-white animate-[spin_8s_linear_infinite] drop-shadow-[0_0_8px_rgba(129,140,248,0.8)]" style={{ color: '#ffffff', stroke: '#ffffff' }} />
             </span>
             {/* Hover state: Shows ChevronRight */}
             <span className="absolute opacity-0 group-hover:opacity-100 transition-opacity duration-200 -rotate-90">
@@ -139,9 +139,9 @@ export default function Sidebar({
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 text-white font-bold shadow-lg shadow-indigo-500/25">
-                <Atom className="h-4.5 w-4.5 text-white animate-[spin_12s_linear_infinite] drop-shadow-[0_0_5px_rgba(255,255,255,0.8)]" />
+                <Atom className="h-4.5 w-4.5 text-white atom-logo-white animate-[spin_12s_linear_infinite] drop-shadow-[0_0_5px_rgba(255,255,255,0.8)]" style={{ color: '#ffffff', stroke: '#ffffff' }} />
               </div>
-              <span className="text-sm font-bold tracking-tight text-white">
+              <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
                 Vibranium AI
               </span>
 
@@ -184,13 +184,13 @@ export default function Sidebar({
           }}
           className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all touch-target ${
             activeModule === 'search'
-              ? 'bg-zinc-800 text-white border-l-2 border-indigo-500'
-              : 'hover:bg-zinc-800/50 text-zinc-400 hover:text-white'
+              ? 'sidebar-nav-active bg-slate-200 text-slate-900 font-bold border-l-2 border-indigo-600 dark:bg-zinc-800 dark:text-white dark:border-indigo-500'
+              : 'hover:bg-slate-100 text-slate-700 hover:text-slate-950 dark:hover:bg-zinc-800/50 dark:text-zinc-400 dark:hover:text-white'
           } ${!isOpen && 'justify-center'}`}
           title="Search chats"
         >
-          <Search className="h-4.5 w-4.5 shrink-0 text-indigo-400 drop-shadow-[0_0_8px_rgba(129,140,248,0.8)]" />
-          {isOpen && <span>Search chats</span>}
+          <Search className="h-4.5 w-4.5 shrink-0 text-indigo-500 dark:text-indigo-400 drop-shadow-[0_0_8px_rgba(129,140,248,0.8)]" />
+          {isOpen && <span className={activeModule === 'search' ? 'text-slate-950 font-bold dark:text-white' : ''}>Search chats</span>}
         </button>
       </div>
 
@@ -199,20 +199,20 @@ export default function Sidebar({
         
         {/* Core Modules List */}
         <div>
-          {isOpen && <p className="px-3 text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-1.5">App Modules</p>}
+          {isOpen && <p className="px-3 text-[10px] font-bold text-slate-500 dark:text-zinc-500 uppercase tracking-widest mb-1.5">App Modules</p>}
           <div className="space-y-0.5">
             <button
               id="module-chat-btn"
               onClick={() => setActiveModule('chat')}
               className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-all ${
                 activeModule === 'chat' 
-                  ? 'bg-zinc-800 text-white border-l-2 border-indigo-500' 
-                  : 'hover:bg-zinc-800/50 text-zinc-400 hover:text-white'
+                  ? 'sidebar-nav-active bg-slate-200 text-slate-900 font-bold border-l-2 border-indigo-600 dark:bg-zinc-800 dark:text-white dark:border-indigo-500' 
+                  : 'hover:bg-slate-100 text-slate-700 hover:text-slate-950 dark:hover:bg-zinc-800/50 dark:text-zinc-400 dark:hover:text-white'
               } ${!isOpen && 'justify-center'}`}
               title="Vibranium Chat"
             >
-              <MessageSquare className="h-4.5 w-4.5 shrink-0 text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
-              {isOpen && <span>AI Assistant</span>}
+              <MessageSquare className="h-4.5 w-4.5 shrink-0 text-indigo-500 dark:text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
+              {isOpen && <span className={activeModule === 'chat' ? 'text-slate-950 font-bold dark:text-white' : ''}>AI Assistant</span>}
             </button>
 
             <button
@@ -220,13 +220,13 @@ export default function Sidebar({
               onClick={() => setActiveModule('translator')}
               className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-all ${
                 activeModule === 'translator' 
-                  ? 'bg-zinc-800 text-white border-l-2 border-indigo-500' 
-                  : 'hover:bg-zinc-800/50 text-zinc-400 hover:text-white'
+                  ? 'sidebar-nav-active bg-slate-200 text-slate-900 font-bold border-l-2 border-indigo-600 dark:bg-zinc-800 dark:text-white dark:border-indigo-500' 
+                  : 'hover:bg-slate-100 text-slate-700 hover:text-slate-950 dark:hover:bg-zinc-800/50 dark:text-zinc-400 dark:hover:text-white'
               } ${!isOpen && 'justify-center'}`}
               title="Real-time Translator"
             >
-              <Languages className="h-4.5 w-4.5 shrink-0 text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
-              {isOpen && <span>Live Translator</span>}
+              <Languages className="h-4.5 w-4.5 shrink-0 text-indigo-500 dark:text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
+              {isOpen && <span className={activeModule === 'translator' ? 'text-slate-950 font-bold dark:text-white' : ''}>Live Translator</span>}
             </button>
 
             <button
@@ -234,13 +234,13 @@ export default function Sidebar({
               onClick={() => setActiveModule('news')}
               className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-all ${
                 activeModule === 'news' 
-                  ? 'bg-zinc-800 text-white border-l-2 border-indigo-500' 
-                  : 'hover:bg-zinc-800/50 text-zinc-400 hover:text-white'
+                  ? 'sidebar-nav-active bg-slate-200 text-slate-900 font-bold border-l-2 border-indigo-600 dark:bg-zinc-800 dark:text-white dark:border-indigo-500' 
+                  : 'hover:bg-slate-100 text-slate-700 hover:text-slate-950 dark:hover:bg-zinc-800/50 dark:text-zinc-400 dark:hover:text-white'
               } ${!isOpen && 'justify-center'}`}
               title="Vibranium Intelligence Bulletin"
             >
-              <Newspaper className="h-4.5 w-4.5 shrink-0 text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
-              {isOpen && <span>Vibranium Bulletin</span>}
+              <Newspaper className="h-4.5 w-4.5 shrink-0 text-indigo-500 dark:text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
+              {isOpen && <span className={activeModule === 'news' ? 'text-slate-950 font-bold dark:text-white' : ''}>Vibranium Bulletin</span>}
             </button>
 
             <button
@@ -248,13 +248,13 @@ export default function Sidebar({
               onClick={() => setActiveModule('video')}
               className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-all ${
                 activeModule === 'video' 
-                  ? 'bg-zinc-800 text-white border-l-2 border-indigo-500' 
-                  : 'hover:bg-zinc-800/50 text-zinc-400 hover:text-white'
+                  ? 'sidebar-nav-active bg-slate-200 text-slate-900 font-bold border-l-2 border-indigo-600 dark:bg-zinc-800 dark:text-white dark:border-indigo-500' 
+                  : 'hover:bg-slate-100 text-slate-700 hover:text-slate-950 dark:hover:bg-zinc-800/50 dark:text-zinc-400 dark:hover:text-white'
               } ${!isOpen && 'justify-center'}`}
               title="Veo Video Laboratory"
             >
-              <Film className="h-4.5 w-4.5 shrink-0 text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
-              {isOpen && <span>Veo Video Lab</span>}
+              <Film className="h-4.5 w-4.5 shrink-0 text-indigo-500 dark:text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
+              {isOpen && <span className={activeModule === 'video' ? 'text-slate-950 font-bold dark:text-white' : ''}>Veo Video Lab</span>}
             </button>
           </div>
         </div>
@@ -278,8 +278,8 @@ export default function Sidebar({
                     onClick={() => onSelectChat(conv.id)}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-md text-xs text-left transition-colors relative group cursor-pointer ${
                       currentChatId === conv.id 
-                        ? 'bg-zinc-800 text-white font-medium' 
-                        : 'hover:bg-zinc-800/50 text-zinc-400 hover:text-white'
+                        ? 'sidebar-nav-active bg-slate-200 text-slate-900 font-bold dark:bg-zinc-800 dark:text-white' 
+                        : 'hover:bg-slate-100 text-slate-700 hover:text-slate-950 dark:hover:bg-zinc-800/50 dark:text-zinc-400 dark:hover:text-white'
                     } ${!isOpen && 'justify-center'} ${isMenuOpen ? 'z-30' : 'z-0'}`}
                     title={conv.title}
                   >
@@ -360,12 +360,12 @@ export default function Sidebar({
           <button
             id="sidebar-settings-btn"
             onClick={() => setActiveModule('settings')}
-            className={`p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/50 transition-all shrink-0 ${
-              activeModule === 'settings' ? 'bg-zinc-800 text-white' : ''
+            className={`p-1.5 rounded-md text-slate-900 hover:text-black hover:bg-slate-200/70 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-zinc-800/50 transition-all shrink-0 ${
+              activeModule === 'settings' ? 'sidebar-nav-active bg-slate-200 text-slate-950 dark:bg-zinc-800 dark:text-white' : ''
             }`}
             title="Settings & Providers"
           >
-            <Settings className="h-4 w-4" />
+            <Settings className="h-4 w-4 sidebar-gear-icon text-slate-900 dark:text-zinc-400" />
           </button>
         </div>
 

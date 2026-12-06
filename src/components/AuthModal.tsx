@@ -111,27 +111,29 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 safe-pt safe-pb">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-black/80 backdrop-blur-md p-4 safe-pt safe-pb">
       <div 
         id="auth-container" 
-        className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-[#111111] p-6 md:p-8 text-white shadow-2xl"
+        className="relative w-full max-w-md max-h-[90vh] overflow-y-auto overflow-x-hidden rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111111] p-6 md:p-8 text-slate-900 dark:text-white shadow-2xl [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
       >
-        {/* Subtle accent glow */}
-        <div className="absolute -top-24 -left-24 h-48 w-48 rounded-full bg-indigo-600/10 blur-3xl pointer-events-none"></div>
-        <div className="absolute -bottom-24 -right-24 h-48 w-48 rounded-full bg-indigo-600/10 blur-3xl pointer-events-none"></div>
+        {/* Subtle accent glow safely clipped to prevent horizontal overflow */}
+        <div className="absolute inset-0 overflow-hidden rounded-2xl pointer-events-none">
+          <div className="absolute -top-24 -left-24 h-48 w-48 rounded-full bg-indigo-600/10 blur-3xl"></div>
+          <div className="absolute -bottom-24 -right-24 h-48 w-48 rounded-full bg-indigo-600/10 blur-3xl"></div>
+        </div>
 
-        {/* Header */}
-        <div className="relative flex items-center justify-between border-b border-zinc-800 pb-4 mb-6">
+        {/* Header - clean without horizontal border bar */}
+        <div className="relative flex items-center justify-between pb-3 mb-6">
           <div className="flex items-center gap-2">
-            <Atom className="h-6 w-6 text-indigo-400 animate-[spin_10s_linear_infinite] drop-shadow-[0_0_8px_rgba(99,102,241,0.6)]" />
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <Atom className="h-6 w-6 text-indigo-500 dark:text-indigo-400 animate-[spin_10s_linear_infinite] drop-shadow-[0_0_8px_rgba(99,102,241,0.6)]" />
+            <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
               {currentUser ? 'User Account' : isSignUp ? 'Create Account' : 'Vibranium Auth'}
             </h2>
           </div>
           <button 
             id="close-auth-btn"
             onClick={onClose}
-            className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white transition-colors"
+            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white transition-colors cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -149,17 +151,17 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
                   </div>
                 );
               })()}
-              <h3 className="text-lg font-semibold text-white">
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
                 {currentUser.displayName || 'Vibranium Explorer'}
               </h3>
-              <p className="text-sm text-zinc-400 font-mono mt-1">{currentUser.email}</p>
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400 border border-emerald-500/20">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              <p className="text-sm text-slate-500 dark:text-zinc-400 font-mono mt-1">{currentUser.email}</p>
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                 Securely Syncing
               </div>
             </div>
 
-            <p className="text-xs text-center text-zinc-400">
+            <p className="text-xs text-center text-slate-600 dark:text-zinc-400">
               Your conversations, translation logs, and preferences are securely encrypted and synchronized across all your devices using our persistent cloud database.
             </p>
 
@@ -167,10 +169,10 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
               id="sign-out-btn"
               onClick={() => setShowConfirmLogout(true)}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 rounded-md bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 py-3 text-sm font-medium text-red-400 transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-red-600 hover:bg-red-700 active:bg-red-800 text-white border border-red-600 shadow-md shadow-red-600/25 py-3 text-sm font-bold transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50 cursor-pointer"
             >
-              <LogOut className="h-4 w-4" />
-              Sign Out of Vibranium
+              <LogOut className="h-4 w-4 text-white" />
+              <span className="text-white font-bold">Sign Out of Vibranium</span>
             </button>
 
             {/* Confirmation Dialog overlay */}
@@ -186,17 +188,17 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
           /* Log In / Sign Up Forms */
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="flex items-start gap-2.5 rounded-md bg-red-500/10 border border-red-500/20 p-3.5 text-sm text-red-400">
-                <AlertCircle className="h-5 w-5 shrink-0 text-red-400" />
+              <div className="flex items-start gap-2.5 rounded-md bg-red-500/10 border border-red-500/20 p-3.5 text-sm text-red-500 dark:text-red-400">
+                <AlertCircle className="h-5 w-5 shrink-0 text-red-500 dark:text-red-400" />
                 <span>{error}</span>
               </div>
             )}
 
             {isSignUp && (
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-zinc-400">Full Name</label>
+                <label className="text-xs font-medium text-slate-600 dark:text-zinc-400">Full Name</label>
                 <div className="relative">
-                  <User className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <User className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
                   <input
                     id="auth-name-input"
                     type="text"
@@ -204,16 +206,16 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Your Name"
-                    className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-3 pr-4 pl-10 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-500/50 focus:bg-zinc-850 focus:ring-1 focus:ring-indigo-500/50 transition-all"
+                    className="w-full rounded-md border border-slate-300 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 py-3 pr-4 pl-10 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 outline-none focus:border-indigo-500/50 focus:bg-white dark:focus:bg-zinc-850 focus:ring-1 focus:ring-indigo-500/50 transition-all"
                   />
                 </div>
               </div>
             )}
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-400">Email Address</label>
+              <label className="text-xs font-medium text-slate-600 dark:text-zinc-400">Email Address</label>
               <div className="relative">
-                <Mail className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <Mail className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
                 <input
                   id="auth-email-input"
                   type="email"
@@ -221,15 +223,15 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="yourname@example.com"
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-3 pr-4 pl-10 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-500/50 focus:bg-zinc-850 focus:ring-1 focus:ring-indigo-500/50 transition-all font-mono"
+                  className="w-full rounded-md border border-slate-300 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 py-3 pr-4 pl-10 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 outline-none focus:border-indigo-500/50 focus:bg-white dark:focus:bg-zinc-850 focus:ring-1 focus:ring-indigo-500/50 transition-all font-mono"
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-400">Password</label>
+              <label className="text-xs font-medium text-slate-600 dark:text-zinc-400">Password</label>
               <div className="relative">
-                <Lock className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <Lock className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
                 <input
                   id="auth-password-input"
                   type="password"
@@ -237,7 +239,7 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-3 pr-4 pl-10 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-500/50 focus:bg-zinc-850 focus:ring-1 focus:ring-indigo-500/50 transition-all font-mono"
+                  className="w-full rounded-md border border-slate-300 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 py-3 pr-4 pl-10 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 outline-none focus:border-indigo-500/50 focus:bg-white dark:focus:bg-zinc-850 focus:ring-1 focus:ring-indigo-500/50 transition-all font-mono"
                 />
               </div>
             </div>
@@ -246,17 +248,14 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
               id="auth-submit-btn"
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 rounded-md bg-indigo-600 hover:bg-indigo-500 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/10 transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-2 rounded-md bg-indigo-600 hover:bg-indigo-500 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/10 transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50 cursor-pointer"
             >
               {isSignUp ? <UserPlus className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
               {loading ? 'Processing...' : isSignUp ? 'Sign Up' : 'Log In'}
             </button>
 
             <div className="relative my-4 flex items-center justify-center">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-zinc-800"></div>
-              </div>
-              <span className="relative bg-[#111111] px-3 text-[10px] uppercase tracking-widest text-zinc-500 font-mono font-bold">or</span>
+              <span className="text-[10px] uppercase tracking-widest text-slate-500 dark:text-zinc-500 font-mono font-bold">or continue with</span>
             </div>
 
             <button
@@ -264,7 +263,7 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
               type="button"
               onClick={handleGoogleSignIn}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2.5 rounded-md bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 py-3 text-sm font-medium text-white transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-2.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-zinc-900 border border-slate-300 dark:border-zinc-800 dark:hover:bg-zinc-800 py-3 text-sm font-medium text-slate-800 dark:text-white transition-all hover:scale-[1.01] active:scale-95 disabled:opacity-50 cursor-pointer shadow-xs"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24">
                 <path
@@ -287,7 +286,7 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
               Continue with Google
             </button>
 
-            <div className="flex items-center justify-center pt-3 text-xs text-zinc-400">
+            <div className="flex items-center justify-center pt-3 text-xs text-slate-500 dark:text-zinc-400">
               <span>{isSignUp ? 'Already have an account?' : "Don't have an account?"}</span>
               <button
                 id="toggle-auth-mode-btn"
@@ -296,7 +295,7 @@ export default function AuthModal({ onClose, currentUser }: AuthModalProps) {
                   setIsSignUp(!isSignUp);
                   setError('');
                 }}
-                className="ml-1.5 font-semibold text-indigo-400 hover:text-indigo-300 transition-colors"
+                className="ml-1.5 font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors cursor-pointer"
               >
                 {isSignUp ? 'Log In' : 'Sign Up'}
               </button>

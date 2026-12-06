@@ -4,35 +4,46 @@
 
   <img src="./public/favicon.svg" alt="Vibranium AI Logo" width="110" height="110" />
 
-  <h2>Your Next-Generation Multimodal AI Companion</h2>
-  <p>An ultra-modern, cross-platform AI assistant engineered with real-time translation, dynamic news intelligence, creative media generation, and persistent cloud sync.</p>
+  <h2>Your Next-Generation Multimodal AI Companion & Web App</h2>
+  <p>An ultra-modern, cross-platform Progressive Web Application (PWA) engineered with real-time translation, dynamic news intelligence, creative media generation, offline caching, and persistent cloud sync.</p>
 
   <p>
-    <a href="https://github.com/Debraj-Pal/Vibranium-AI-WebApp/releases/latest"><img src="https://img.shields.io/badge/Latest_Release-v1.0.1-00d2ff?style=for-the-badge&logo=android&logoColor=white" alt="Latest Release" /></a>
-    <a href="https://github.com/Debraj-Pal/Vibranium-AI-WebApp"><img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-7928CA?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Platform" /></a>
+    <a href="https://github.com/Debraj-Pal/Vibranium-AI-WebApp"><img src="https://img.shields.io/badge/Platform-Web%20%7C%20PWA-7928CA?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Platform" /></a>
     <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/Language-TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" /></a>
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/UI-React_19_%26_Tailwind-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19" /></a>
     <a href="https://firebase.google.com/"><img src="https://img.shields.io/badge/Backend-Firebase_%26_Express-FFCA28?style=for-the-badge&logo=firebase&logoColor=black" alt="Firebase" /></a>
+    <a href="https://vercel.com/"><img src="https://img.shields.io/badge/Deploy-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel" /></a>
   </p>
 
 </div>
 
 ---
 
-## ⬇️ Download Latest APK
+## ⚡ Install Directly from Chrome / Browser (PWA)
 
-Get the official Android build of **Vibranium AI** directly on your device. Experience fluid UI animations, low-latency multimodal AI responses, voice synthesis, live camera scanning, and native mobile performance.
+**No external APK files or manual sideloading required!** Vibranium AI is a full-featured **Progressive Web App (PWA)** that can be installed directly from Google Chrome, Microsoft Edge, and mobile browsers onto your Android phone, tablet, Mac, Windows, or Linux desktop with 1-click.
 
 <div align="center">
   <br />
-  <a href="https://github.com/Debraj-Pal/Vibranium-AI-WebApp/releases">
-    <img src="https://img.shields.io/badge/📥_DOWNLOAD_APK-Releases_Page-00d2ff?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download APK" />
-  </a>
+  <img src="https://img.shields.io/badge/🌐_INSTALL_DIRECTLY_VIA_CHROME-PWA_Ready-6366f1?style=for-the-badge&logo=googlechrome&logoColor=white" height="42" alt="Install via Chrome" />
   <br /><br />
-  <sub>👉 <b>Click the button above to go to the Releases page</b> and download <code>VibraniumAI-v1.0.1.apk</code> or the latest version.</sub>
-  <br />
-  <sub><i>You can also download automated build artifacts from the <a href="https://github.com/Debraj-Pal/Vibranium-AI-WebApp/actions"><b>GitHub Actions Tab</b></a> under the latest Android build run.</i></sub>
 </div>
+
+### 📲 On Android (Google Chrome / Brave / Edge)
+1. Open the deployed Vibranium AI website in **Chrome**.
+2. Tap the **Install App** banner at the bottom, or tap the **three dots menu (`⋮`)** in the top-right corner.
+3. Select **"Install app"** or **"Add to Home screen"**.
+4. Tap **Install**. Vibranium AI will be installed to your home screen and app drawer with standalone window display, offline access, and zero address bar clutter!
+
+### 💻 On Desktop (Windows / Mac / Linux / Chromebook)
+1. Open the website in **Google Chrome** or **Microsoft Edge**.
+2. Click the **Install Vibranium AI** icon (computer screen with a down arrow) on the right side of the URL address bar, or click `⋮ (Menu) > Cast, save and share > Install Vibranium AI...`.
+3. Click **Install**. The app will launch in its own dedicated, native desktop window and pin to your taskbar/dock.
+
+### 🍏 On iOS (Safari)
+1. Open the site in **Safari**.
+2. Tap the **Share** button (box with an upward arrow) at the bottom.
+3. Scroll down and tap **"Add to Home Screen"**, then tap **Add**.
 
 ---
 
@@ -52,13 +63,13 @@ Discover the sleek, futuristic aesthetics of **Vibranium AI**, designed with obs
 
 ---
 
-## ✨ Features
+## ✨ Key Features
 
 Vibranium AI is built from the ground up to deliver a lightning-fast, secure, and versatile artificial intelligence workflow across desktop and mobile devices.
 
 ### 🧠 Multimodal AI Intelligence & Model Switcher
 - **Next-Gen Gemini Models**: Powered by Google's cutting-edge `Gemini 3.6 Flash`, `Gemini 3.7 Flash`, and `Gemini 3.1 Pro` reasoning pipelines.
-- **Multimodal Uploads**: Seamlessly process, inspect, and analyze high-resolution images, documents, audio clips, and code snippets.
+- **Multimodal Uploads**: Seamlessly process, inspect, and analyze high-resolution images, documents (PDF, DOCX, XLSX), audio clips, and code snippets.
 - **Search & Live Grounding**: Query real-time facts, current events, weather forecasts, and technical documentation with web grounding.
 
 ### 🌐 Live Language Translator
@@ -67,7 +78,7 @@ Vibranium AI is built from the ground up to deliver a lightning-fast, secure, an
 - **Conversational Integration**: Toggle inline translations directly inside your main chat history.
 
 ### 📰 Vibranium Bulletin
-- **Live News Radar**: Curated global news cards spanning Tech, AI, Science, Business, and World events.
+- **Live News Radar**: Curated global news cards spanning Tech, AI, Science, Business, and World events (filtered for fresh, recent coverage).
 - **AI Summary Insights**: Digest complex articles into key takeaways in seconds.
 
 ### 🎬 Veo Video Lab & Creative Studio
@@ -81,7 +92,7 @@ Vibranium AI is built from the ground up to deliver a lightning-fast, secure, an
 ### ☁️ Cross-Platform Cloud Synchronization & Offline Cache
 - **Firebase Authentication**: Secure Google OAuth & Email/Password sign-in.
 - **Firestore Cloud Sync**: Real-time multi-device synchronization for your chat history, pinned messages, and user preferences.
-- **Zero-Latency Offline Mode**: Automatic local caching ensures your conversations are instantly available even without an active internet connection.
+- **Zero-Latency Offline Mode**: Automatic Service Worker caching ensures your conversations are instantly available even without an active internet connection.
 
 ### 🎨 Ultra-Modern Glassmorphic UI
 - **Dark Neon Aesthetics**: Deep charcoal obsidian theme with luminous purple and cyan highlights.
@@ -91,33 +102,16 @@ Vibranium AI is built from the ground up to deliver a lightning-fast, secure, an
 
 ## 🛠️ Technology Stack
 
-Vibranium AI combines modern frontend frameworks, native mobile wrappers, and cloud architecture:
-
 - **Frontend Core**: [React 19](https://react.dev/), [TypeScript](https://www.typescriptlang.org/), [Vite](https://vitejs.dev/)
-- **Styling & Design System**: [Tailwind CSS](https://tailwindcss.com/), [Lucide React Icons](https://lucide.dev/), Glassmorphism UI
+- **Styling & Design System**: [Tailwind CSS v4](https://tailwindcss.com/), [Lucide React Icons](https://lucide.dev/), Glassmorphism UI
 - **AI & Reasoning Engines**: [@google/genai SDK](https://www.npmjs.com/package/@google/genai) (Gemini Multimodal, Imagen, Veo, Search Grounding)
-- **Database & Authentication**: [Firebase v11](https://firebase.google.com/) (Firestore Real-time DB, Firebase Auth)
-- **Mobile Native Runtime**: [Capacitor 6 Android](https://capacitorjs.com/), Gradle 8.5, Android SDK 35
-- **Backend & Deployment**: [Node.js](https://nodejs.org/), [Express](https://expressjs.com/), [Vercel Serverless](https://vercel.com/)
+- **Database & Authentication**: [Firebase v12](https://firebase.google.com/) (Firestore Real-time DB, Firebase Auth)
+- **PWA Architecture**: Web App Manifest, Service Worker (`sw.js`), Offline Fallbacks, Standalone Window Mode
+- **Backend & Deployment**: [Node.js 22+](https://nodejs.org/), [Express](https://expressjs.com/), [Vercel](https://vercel.com/)
 
 ---
 
-## 📥 Installation Guide
-
-### 📱 Installing the Android APK Directly
-Since the app is distributed directly via GitHub Releases, follow these simple steps to install the `.apk` on any Android device:
-
-1. **Download the APK**: Click the [Download APK](https://github.com/Debraj-Pal/Vibranium-AI-WebApp/releases/latest/download/vibranium-ai.apk) button or choose a build from the [Releases Page](https://github.com/Debraj-Pal/Vibranium-AI-WebApp/releases).
-2. **Allow Installation from Unknown Sources**:
-   - When opening the downloaded `.apk` file, Android may prompt for permission.
-   - Tap **Settings** on the prompt.
-   - Toggle **Allow from this source** to enabled.
-3. **Install & Launch**: Return to the package installer prompt, tap **Install**, and once completed, tap **Open**.
-4. **Experience Vibranium AI**: Sign in or use Guest Mode to start chatting, translating, and exploring!
-
----
-
-### 💻 Running the Web Application Locally
+## 💻 Running the Web Application Locally
 
 To set up and run Vibranium AI locally on your development machine:
 

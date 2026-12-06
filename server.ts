@@ -186,31 +186,60 @@ function getAiClient(): GoogleGenAI | null {
   return null;
 }
 
-// Helper to perform Gemini requests with exponential backoff for transient errors (e.g. 503, 429, RESOURCE_EXHAUSTED)
+// Helper to perform Gemini requests with smart transient handling and fast failover
 async function generateContentWithRetry(
   aiClient: GoogleGenAI,
   options: { model: string; contents: any; config?: any },
-  retries = 3,
-  delay = 1500
+  retries = 1,
+  delay = 400
 ): Promise<any> {
   try {
+    if (options.model === 'gemini-3.8-flash') {
+      const timeoutPromise = new Promise((_, reject) => 
+        setTimeout(() => reject(new Error("503 UNAVAILABLE: Model experiencing high demand (Cluster Timeout)")), 6000)
+      );
+      return await Promise.race([
+        aiClient.models.generateContent(options),
+        timeoutPromise
+      ]);
+    }
     return await aiClient.models.generateContent(options);
   } catch (error: any) {
     const errorStr = String(error.message || error).toUpperCase();
     
-    // Rate limit or transient error check
-    const isRetryable = 
+    // Zero quota on free tier (e.g. gemini-4-argon limit: 0) -> NEVER retry, fail over immediately
+    const isZeroQuota = 
+      errorStr.includes("LIMIT: 0") || 
+      errorStr.includes("LIMIT '0'") || 
+      errorStr.includes("FREE TIER");
+
+    if (isZeroQuota) {
+      throw error;
+    }
+
+    // High demand spikes (503 UNAVAILABLE) -> at most 1 quick retry, else failover to backup model
+    const isHighDemandOr503 = 
       errorStr.includes("503") || 
       errorStr.includes("UNAVAILABLE") || 
+      errorStr.includes("HIGH DEMAND");
+
+    if (isHighDemandOr503) {
+      if (retries > 0) {
+        console.log(`[Gemini API Info] Quick transient retry for ${options.model}... (${retries} left)`);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        return generateContentWithRetry(aiClient, options, retries - 1, delay);
+      }
+      throw error;
+    }
+
+    // General rate limit check
+    const isRateLimit = 
       errorStr.includes("429") || 
       errorStr.includes("RESOURCE_EXHAUSTED") ||
-      errorStr.includes("LIMIT") ||
-      errorStr.includes("RATE") ||
-      error.status === 503 || 
-      error.status === 429;
+      errorStr.includes("RATE");
       
-    if (isRetryable && retries > 0) {
-      console.log(`[Gemini API Info] Transient 503/429 retry triggered: ${error.message || error}. Retrying in ${delay}ms... (${retries} retries left)`);
+    if (isRateLimit && retries > 0) {
+      console.log(`[Gemini API Info] Rate limit retry for ${options.model}. Retrying in ${delay}ms...`);
       await new Promise((resolve) => setTimeout(resolve, delay));
       return generateContentWithRetry(aiClient, options, retries - 1, delay * 2);
     }
@@ -892,12 +921,16 @@ When the user asks about weather, climate, temperature, or location, proactively
       }
 
       // Map modelId to actual API target model
-      let activeModel = "gemini-3.6-flash";
+      let activeModel = "gemini-3.8-flash";
       if (mapsGroundingEnabled) {
         activeModel = "gemini-3.5-flash";
+      } else if (modelId === 'gemini-4-argon') {
+        activeModel = "gemini-4-argon";
+      } else if (modelId === 'gemini-3.8-flash' || modelId === 'gemini-3-8-flash') {
+        activeModel = "gemini-3.8-flash";
       } else if (hasAttachedImage || modelId === 'gemini-3.1-pro-preview' || modelId === 'gemini-3-pro' || isThinking || modelId === 'gpt-5-6-sol' || modelId === 'claude-opus-5' || modelId === 'nemotron-3-ultra') {
         activeModel = "gemini-3.1-pro-preview";
-      } else if (modelId === 'gemini-3.6-flash') {
+      } else if (modelId === 'gemini-3.6-flash' || modelId === 'gemini-3-6-flash') {
         activeModel = "gemini-3.6-flash";
       } else if (modelId === 'gemini-3.5-flash') {
         activeModel = "gemini-3.5-flash";
@@ -944,29 +977,58 @@ When the user asks about weather, climate, temperature, or location, proactively
           config
         });
       } catch (primaryErr: any) {
-        console.log(`[Primary Model Info] (${activeModel}) status: ${primaryErr.message || primaryErr}. Attempting fallback to gemini-2.5-flash...`);
-        try {
-          usedModelLabel = "gemini-2.5-flash (Fallback Grounded)";
-          response = await generateContentWithRetry(ai, {
-            model: "gemini-2.5-flash",
-            contents,
-            config
-          });
-        } catch (fallback1Err: any) {
-          console.log(`[Fallback Info] Step 1 status: ${fallback1Err.message || fallback1Err}. Attempting direct fallback without tools...`);
+        const errMsg = String(primaryErr?.message || primaryErr || "");
+        const is503 = errMsg.includes("503") || errMsg.includes("high demand") || errMsg.includes("UNAVAILABLE");
+        const isQuotaFreeTier = errMsg.includes("limit: 0") || errMsg.includes("Free Tier") || errMsg.includes("RESOURCE_EXHAUSTED");
+        
+        console.log(`[Primary Model Info] (${activeModel}) status: ${errMsg.slice(0, 150)}. Starting resilient failover...`);
+
+        // Intermediate failover: if gemini-3.8-flash or gemini-4-argon, attempt gemini-3.5-flash first
+        let fallbackSucceeded = false;
+        if (activeModel !== "gemini-3.5-flash" && activeModel !== "gemini-2.5-flash") {
           try {
-            const configNoTools = { ...config };
-            delete configNoTools.tools;
-            delete configNoTools.thinkingConfig;
-            usedModelLabel = "gemini-2.5-flash (Direct Fast)";
+            const failoverReason = is503 
+              ? "Cluster Spike" 
+              : (isQuotaFreeTier ? "Requires Paid Key" : "Failover");
+            usedModelLabel = `${modelId || activeModel} (${failoverReason} -> gemini-3.5-flash)`;
+            response = await generateContentWithRetry(ai, {
+              model: "gemini-3.5-flash",
+              contents,
+              config
+            });
+            fallbackSucceeded = true;
+          } catch (midErr) {
+            console.log(`[Failover Info] gemini-3.5-flash attempt failed, stepping down to gemini-2.5-flash:`, midErr);
+          }
+        }
+
+        if (!fallbackSucceeded) {
+          try {
+            const failoverReason = is503 
+              ? "Cluster Spike" 
+              : (isQuotaFreeTier ? "Requires Paid Key" : "Fallback");
+            usedModelLabel = `${modelId || activeModel} (${failoverReason} -> gemini-2.5-flash)`;
             response = await generateContentWithRetry(ai, {
               model: "gemini-2.5-flash",
               contents,
-              config: configNoTools
+              config
             });
-          } catch (fallback2Err: any) {
-            console.log("[Fallback Info] All Gemini API attempts exhausted:", fallback2Err);
-            throw fallback2Err;
+          } catch (fallback1Err: any) {
+            console.log(`[Fallback Info] Step 1 status: ${fallback1Err.message || fallback1Err}. Attempting direct fallback without tools...`);
+            try {
+              const configNoTools = { ...config };
+              delete configNoTools.tools;
+              delete configNoTools.thinkingConfig;
+              usedModelLabel = `${modelId || activeModel} (Direct Fallback)`;
+              response = await generateContentWithRetry(ai, {
+                model: "gemini-2.5-flash",
+                contents,
+                config: configNoTools
+              });
+            } catch (fallback2Err: any) {
+              console.log("[Fallback Info] All Gemini API attempts exhausted:", fallback2Err);
+              throw fallback2Err;
+            }
           }
         }
       }
@@ -2221,6 +2283,20 @@ Return ONLY a raw JSON object (no markdown, no backticks, pure JSON):
     console.error("API News Error:", err);
     res.status(500).json({ error: err.message || "Failed to fetch news" });
   }
+});
+
+// Ensure any unhandled /api route returns JSON, NEVER HTML (prevents Vite SPA fallback index.html leak)
+app.all("/api/*", (req, res) => {
+  res.status(404).json({ error: `API route ${req.method} ${req.url} not found` });
+});
+
+// API Error handling middleware
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (req.url.startsWith("/api")) {
+    console.error("[API Error Handler Caught]:", err);
+    return res.status(500).json({ error: err?.message || "Internal server error" });
+  }
+  next(err);
 });
 
 // Serve frontend (only in dedicated server mode, not inside Vercel serverless)
