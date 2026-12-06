@@ -100,7 +100,6 @@ If you have specific code snippet requirements, please specify the language or f
 
 const TOP_AI_MODELS = [
   { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', isFree: true, tag: 'Free' },
-  { id: 'gemini-3-6-flash', name: 'Gemini 3.6 Flash', isFree: true, tag: 'Free' },
   { id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash', isFree: true, tag: 'Free' },
   { id: 'gemini-3-5-flash-lite', name: 'Gemini 3.5 Flash Lite', isFree: true, tag: 'Free' },
   { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', isFree: true, tag: 'Free' },
@@ -143,7 +142,7 @@ export default function ChatArea({
   const [error, setError] = useState('');
 
   // Model selection states
-  const [selectedModelId, setSelectedModelId] = useState('gemini-3-6-flash');
+  const [selectedModelId, setSelectedModelId] = useState('gemini-3.5-flash');
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
   const [showProPopover, setShowProPopover] = useState(false);
@@ -167,7 +166,7 @@ export default function ChatArea({
     if (selectedModelObj && !selectedModelObj.isFree) {
       const isLocked = (userPlan === 'free') || (userPlan === 'pro' && selectedModelObj.tag === 'Max');
       if (isLocked) {
-        setSelectedModelId('gemini-3-6-flash');
+        setSelectedModelId('gemini-3.5-flash');
       }
     }
   }, [userPlan, selectedModelId]);
@@ -850,6 +849,7 @@ export default function ChatArea({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          modelId: 'gemini-2.5-flash',
           messages: [
             {
               role: 'user',
@@ -865,7 +865,7 @@ export default function ChatArea({
 
       if (res.ok) {
         const data = await res.json();
-        let aiTitle = (data.reply || '').trim();
+        let aiTitle = (data.content || data.reply || '').trim();
         aiTitle = aiTitle.replace(/^["'«]+|["'»]+$/g, '').replace(/\.$/, '').trim();
         if (aiTitle && aiTitle.length >= 3 && aiTitle.length <= 40) {
           if (currentUser && !convId.startsWith('local_')) {

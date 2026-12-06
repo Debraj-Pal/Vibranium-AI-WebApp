@@ -243,6 +243,69 @@ async function extractTextFromAttachedFile(file: { name: string; mimeType?: stri
   return "";
 }
 
+// Configurable Gemini timeout budget (safely bounded within Vercel maxDuration: 60s)
+function parseTimeoutEnvMs(raw: string | undefined, fallbackMs: number, minMs: number, maxMs: number): number {
+  const parsed = Number(cleanEnvVal(raw));
+  if (Number.isFinite(parsed) && parsed >= minMs && parsed <= maxMs) {
+    return Math.round(parsed);
+  }
+  return fallbackMs;
+}
+
+const GEMINI_TOTAL_BUDGET_MS = parseTimeoutEnvMs(process.env.GEMINI_TOTAL_BUDGET_MS, 48000, 15000, 54000);
+const GEMINI_DEFAULT_REQUEST_TIMEOUT_MS = parseTimeoutEnvMs(process.env.GEMINI_REQUEST_TIMEOUT_MS, 12000, 3000, 30000);
+
+function getGeminiModelTimeoutMs(
+  model: string,
+  options?: { isThinking?: boolean; deepResearchEnabled?: boolean; hasAttachedImage?: boolean; overrideTimeoutMs?: number }
+): number {
+  if (options?.overrideTimeoutMs && options.overrideTimeoutMs > 0) {
+    return options.overrideTimeoutMs;
+  }
+  const normalized = (model || '').trim().toLowerCase();
+  if (normalized === 'gemini-3.8-flash') {
+    return parseTimeoutEnvMs(process.env.GEMINI_3_8_TIMEOUT_MS, 7000, 3000, 20000);
+  }
+  if (normalized === 'gemini-3.1-pro-preview' || normalized === 'gemini-4-argon') {
+    const base = (options?.isThinking || options?.deepResearchEnabled || options?.hasAttachedImage) ? 18000 : 15000;
+    return parseTimeoutEnvMs(process.env.GEMINI_PRO_TIMEOUT_MS, base, 5000, 28000);
+  }
+  if (normalized === 'gemini-3.5-flash' || normalized === 'gemini-3.5-flash-lite') {
+    return options?.deepResearchEnabled ? Math.max(GEMINI_DEFAULT_REQUEST_TIMEOUT_MS, 14000) : GEMINI_DEFAULT_REQUEST_TIMEOUT_MS;
+  }
+  if (normalized === 'gemini-2.5-flash' || normalized === 'gemini-2.5-flash-lite' || normalized === 'gemini-2.0-flash') {
+    return Math.max(GEMINI_DEFAULT_REQUEST_TIMEOUT_MS, 14000);
+  }
+  return GEMINI_DEFAULT_REQUEST_TIMEOUT_MS;
+}
+
+function isGeminiTimeoutError(error: any): boolean {
+  if (!error) return false;
+  if (error.isTimeout === true || error.code === 'GEMINI_TIMEOUT' || error.name === 'AbortError') return true;
+  const msg = String(error.message || error).toLowerCase();
+  return (
+    msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('aborted') ||
+    msg.includes('deadline exceeded')
+  );
+}
+
+function sanitizeErrorForLog(error: any): string {
+  const raw = cleanErrorText(String(error?.message || error || 'Unknown error'));
+  return raw
+    .replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[REDACTED_KEY]')
+    .replace(/Bearer\s+[A-Za-z0-9\-_.]+/gi, 'Bearer [REDACTED]')
+    .slice(0, 220);
+}
+
+interface GeminiRetryOptions {
+  retries?: number;
+  delay?: number;
+  timeoutMs?: number;
+  deadlineMs?: number;
+}
+
 // Helper to get Gemini Client dynamically with latest env vars
 function getAiClient(): GoogleGenAI | null {
   const apiKey =
@@ -251,7 +314,15 @@ function getAiClient(): GoogleGenAI | null {
     cleanEnvVal(process.env.GOOGLE_API_KEY);
   if (apiKey && apiKey !== "MY_GEMINI_API_KEY") {
     try {
-      return new GoogleGenAI({ apiKey });
+      return new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          timeout: GEMINI_DEFAULT_REQUEST_TIMEOUT_MS,
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
     } catch (error) {
       console.error("Failed to initialize Gemini API client:", error);
     }
@@ -259,64 +330,153 @@ function getAiClient(): GoogleGenAI | null {
   return null;
 }
 
-// Helper to perform Gemini requests with smart transient handling and fast failover
+// Helper to perform Gemini requests with configurable timeout, AbortController cancellation, smart transient handling and fast failover
 async function generateContentWithRetry(
   aiClient: GoogleGenAI,
   options: { model: string; contents: any; config?: any },
-  retries = 1,
-  delay = 400
+  retriesOrConfig: number | GeminiRetryOptions = 1,
+  delay = 400,
+  timeoutMsArg?: number,
+  deadlineMsArg?: number
 ): Promise<any> {
-  try {
-    if (options.model === 'gemini-3.8-flash') {
-      const timeoutPromise = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error("503 UNAVAILABLE: Model experiencing high demand (Cluster Timeout)")), 6000)
-      );
-      return await Promise.race([
-        aiClient.models.generateContent(options),
-        timeoutPromise
-      ]);
+  const retries = typeof retriesOrConfig === 'number' ? retriesOrConfig : (retriesOrConfig.retries ?? 1);
+  const retryDelay = typeof retriesOrConfig === 'number' ? delay : (retriesOrConfig.delay ?? 400);
+  const requestedTimeoutMs = typeof retriesOrConfig === 'number' ? timeoutMsArg : retriesOrConfig.timeoutMs;
+  const deadlineMs = typeof retriesOrConfig === 'number' ? deadlineMsArg : retriesOrConfig.deadlineMs;
+
+  const baseTimeoutMs = requestedTimeoutMs ?? getGeminiModelTimeoutMs(options.model);
+  const remainingBudgetMs = deadlineMs !== undefined ? deadlineMs - Date.now() : undefined;
+
+  if (remainingBudgetMs !== undefined && remainingBudgetMs <= 1200) {
+    const budgetErr: any = new Error(
+      `TIMEOUT: Gemini execution budget exhausted before calling ${options.model} (${remainingBudgetMs}ms remaining)`
+    );
+    budgetErr.isTimeout = true;
+    budgetErr.code = 'GEMINI_TIMEOUT';
+    throw budgetErr;
+  }
+
+  const effectiveTimeoutMs =
+    remainingBudgetMs !== undefined
+      ? Math.max(1500, Math.min(baseTimeoutMs, remainingBudgetMs))
+      : baseTimeoutMs;
+
+  const abortController = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const existingConfig = options.config || {};
+  const externalSignal: AbortSignal | undefined = existingConfig.abortSignal;
+  const onExternalAbort = () => abortController.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      abortController.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
     }
-    return await aiClient.models.generateContent(options);
+  }
+
+  const requestConfig = {
+    ...existingConfig,
+    abortSignal: abortController.signal,
+    httpOptions: {
+      ...(existingConfig.httpOptions || {}),
+      timeout: effectiveTimeoutMs,
+    },
+  };
+
+  try {
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        abortController.abort();
+        const timeoutErr: any = new Error(
+          `TIMEOUT: Gemini request to ${options.model} timed out after ${effectiveTimeoutMs}ms`
+        );
+        timeoutErr.isTimeout = true;
+        timeoutErr.code = 'GEMINI_TIMEOUT';
+        timeoutErr.timeoutMs = effectiveTimeoutMs;
+        reject(timeoutErr);
+      }, effectiveTimeoutMs);
+    });
+
+    return await Promise.race([
+      aiClient.models.generateContent({
+        model: options.model,
+        contents: options.contents,
+        config: requestConfig,
+      }),
+      timeoutPromise,
+    ]);
   } catch (error: any) {
-    const errorStr = String(error.message || error).toUpperCase();
-    
+    const errorStr = String(error?.message || error).toUpperCase();
+
+    // Explicit timeout / abort -> fail over immediately without burning extra budget on the hanging model
+    if (isGeminiTimeoutError(error)) {
+      if (!error.isTimeout) {
+        error.isTimeout = true;
+      }
+      console.warn(
+        `[Gemini Timeout] model=${options.model} timeoutMs=${effectiveTimeoutMs} details="${sanitizeErrorForLog(error)}"`
+      );
+      throw error;
+    }
+
     // Zero quota on free tier (e.g. gemini-4-argon limit: 0) -> NEVER retry, fail over immediately
-    const isZeroQuota = 
-      errorStr.includes("LIMIT: 0") || 
-      errorStr.includes("LIMIT '0'") || 
+    const isZeroQuota =
+      errorStr.includes("LIMIT: 0") ||
+      errorStr.includes("LIMIT '0'") ||
       errorStr.includes("FREE TIER");
 
     if (isZeroQuota) {
       throw error;
     }
 
-    // High demand spikes (503 UNAVAILABLE) -> at most 1 quick retry, else failover to backup model
-    const isHighDemandOr503 = 
-      errorStr.includes("503") || 
-      errorStr.includes("UNAVAILABLE") || 
+    const budgetAfterError = deadlineMs !== undefined ? deadlineMs - Date.now() : undefined;
+    const hasBudgetToRetry = budgetAfterError === undefined || budgetAfterError > retryDelay + 3500;
+
+    // High demand spikes (503 UNAVAILABLE) -> at most 1 quick retry if budget allows, else failover to backup model
+    const isHighDemandOr503 =
+      errorStr.includes("503") ||
+      errorStr.includes("UNAVAILABLE") ||
       errorStr.includes("HIGH DEMAND");
 
     if (isHighDemandOr503) {
-      if (retries > 0) {
-        console.log(`[Gemini API Info] Quick transient retry for ${options.model}... (${retries} left)`);
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        return generateContentWithRetry(aiClient, options, retries - 1, delay);
+      if (retries > 0 && hasBudgetToRetry) {
+        console.log(`[Gemini API Info] Transient 503 retry for ${options.model} (${retries} left, delay=${retryDelay}ms)`);
+        await new Promise((resolve) => setTimeout(resolve, retryDelay));
+        return generateContentWithRetry(aiClient, options, {
+          retries: retries - 1,
+          delay: retryDelay,
+          timeoutMs: requestedTimeoutMs,
+          deadlineMs,
+        });
       }
       throw error;
     }
 
     // General rate limit check
-    const isRateLimit = 
-      errorStr.includes("429") || 
+    const isRateLimit =
+      errorStr.includes("429") ||
       errorStr.includes("RESOURCE_EXHAUSTED") ||
       errorStr.includes("RATE");
-      
-    if (isRateLimit && retries > 0) {
-      console.log(`[Gemini API Info] Rate limit retry for ${options.model}. Retrying in ${delay}ms...`);
-      await new Promise((resolve) => setTimeout(resolve, delay));
-      return generateContentWithRetry(aiClient, options, retries - 1, delay * 2);
+
+    if (isRateLimit && retries > 0 && hasBudgetToRetry) {
+      console.log(`[Gemini API Info] Rate limit retry for ${options.model} (${retries} left, delay=${retryDelay}ms)`);
+      await new Promise((resolve) => setTimeout(resolve, retryDelay));
+      return generateContentWithRetry(aiClient, options, {
+        retries: retries - 1,
+        delay: retryDelay * 2,
+        timeoutMs: requestedTimeoutMs,
+        deadlineMs,
+      });
     }
     throw error;
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -389,6 +549,8 @@ function cleanErrorText(errStr: string): string {
 
 // API Routes
 app.post("/api/chat", async (req, res) => {
+  const requestStartedAt = Date.now();
+  const geminiDeadlineMs = requestStartedAt + GEMINI_TOTAL_BUDGET_MS;
   try {
     const { messages, systemInstruction, temperature, webSearchEnabled, deepResearchEnabled, thinkingModeEnabled, imageModeEnabled, locationContext, modelId, clientTimeZone, clientLocalDateString, clientFormattedDate, clientFormattedTime, mapsGroundingEnabled } = req.body;
 
@@ -531,7 +693,7 @@ app.post("/api/chat", async (req, res) => {
             parts.push({ text: userPrompt });
 
             const targetModel = 'gemini-3.1-flash-image';
-            const imgResponse = await ai.models.generateContent({
+            const imgResponse = await generateContentWithRetry(ai, {
               model: targetModel,
               contents: { parts },
               config: {
@@ -540,7 +702,7 @@ app.post("/api/chat", async (req, res) => {
                   ...(isHighQualityRequested ? { imageSize: "1K" } : {})
                 }
               }
-            });
+            }, { retries: 0, timeoutMs: 18000, deadlineMs: geminiDeadlineMs });
 
             if (imgResponse.candidates?.[0]?.content?.parts) {
               for (const part of imgResponse.candidates[0].content.parts) {
@@ -997,33 +1159,44 @@ When the user asks about weather, climate, temperature, or location, proactively
         finalSystemInstruction += "\n\n[MULTIMODAL IMAGE UNDERSTANDING MODE ACTIVE]: An uploaded photo or image was attached by the user. You MUST analyze this image thoroughly using gemini-3.1-pro-preview. Identify all visual elements, text, objects, patterns, details, and context in the image, and answer the user's prompt or provide a clear, comprehensive visual analysis.";
       }
 
-      // Map modelId to actual API target model
-      let activeModel = "gemini-3.8-flash";
+      // Normalize and map requested modelId to actual Gemini API target model
+      const requestedModelId = typeof modelId === 'string' && modelId.trim() ? modelId.trim() : null;
+      const normalizedModelId = requestedModelId ? requestedModelId.toLowerCase() : '';
+
+      let activeModel = "gemini-3.5-flash";
       if (mapsGroundingEnabled) {
         activeModel = "gemini-3.5-flash";
-      } else if (modelId === 'gemini-4-argon') {
+      } else if (normalizedModelId === 'gemini-4-argon') {
         activeModel = "gemini-4-argon";
-      } else if (modelId === 'gemini-3.8-flash' || modelId === 'gemini-3-8-flash') {
+      } else if (normalizedModelId === 'gemini-3.8-flash' || normalizedModelId === 'gemini-3-8-flash') {
         activeModel = "gemini-3.8-flash";
-      } else if (hasAttachedImage || modelId === 'gemini-3.1-pro-preview' || modelId === 'gemini-3-pro' || isThinking || modelId === 'gpt-5-6-sol' || modelId === 'claude-opus-5' || modelId === 'nemotron-3-ultra') {
+      } else if (
+        hasAttachedImage ||
+        normalizedModelId === 'gemini-3.1-pro-preview' ||
+        normalizedModelId === 'gemini-3-pro' ||
+        isThinking ||
+        normalizedModelId === 'gpt-5-6-sol' ||
+        normalizedModelId === 'claude-opus-5' ||
+        normalizedModelId === 'nemotron-3-ultra'
+      ) {
         activeModel = "gemini-3.1-pro-preview";
-      } else if (modelId === 'gemini-3.6-flash' || modelId === 'gemini-3-6-flash') {
-        activeModel = "gemini-3.6-flash";
-      } else if (modelId === 'gemini-3.5-flash') {
+      } else if (normalizedModelId === 'gemini-3.5-flash' || normalizedModelId === 'gemini-3-5-flash') {
         activeModel = "gemini-3.5-flash";
-      } else if (modelId === 'gemini-3-5-flash-lite' || modelId === 'gemini-3.5-flash-lite') {
+      } else if (normalizedModelId === 'gemini-3-5-flash-lite' || normalizedModelId === 'gemini-3.5-flash-lite') {
         activeModel = "gemini-3.5-flash-lite";
-      } else if (modelId === 'gemini-2.5-flash' || modelId === 'gemini-flash') {
+      } else if (normalizedModelId === 'gemini-2.5-flash' || normalizedModelId === 'gemini-2-5-flash' || normalizedModelId === 'gemini-flash') {
         activeModel = "gemini-2.5-flash";
       }
 
-      if (modelId && !modelId.startsWith('gemini-')) {
-        finalSystemInstruction += `\n\n[ACTIVE MODEL CONFIGURATION]: Operating in high-performance mode tailored for selected AI engine (${modelId}).`;
+      if (requestedModelId && !normalizedModelId.startsWith('gemini-')) {
+        finalSystemInstruction += `\n\n[ACTIVE MODEL CONFIGURATION]: Operating in high-performance mode tailored for selected AI engine (${requestedModelId}).`;
       }
 
       const config: any = {
         systemInstruction: finalSystemInstruction,
-        temperature: temperature !== undefined ? Number(temperature) : (deepResearchEnabled ? 0.3 : 0.7),
+        ...(!activeModel.startsWith('gemini-4-')
+          ? { temperature: temperature !== undefined ? Number(temperature) : (deepResearchEnabled ? 0.3 : 0.7) }
+          : {}),
         ...(tools.length > 0 ? { tools } : {}),
       };
 
@@ -1034,7 +1207,7 @@ When the user asks about weather, climate, temperature, or location, proactively
       }
 
       let response: any = null;
-      let usedModelLabel = modelId || (hasAttachedImage
+      let usedModelLabel = requestedModelId || (hasAttachedImage
         ? "gemini-3.1-pro-preview (Image Understanding)"
         : (isThinking 
             ? "gemini-3.1-pro-preview (Thinking Mode)" 
@@ -1042,73 +1215,165 @@ When the user asks about weather, climate, temperature, or location, proactively
                 ? "gemini-3.5-flash (Maps Grounding)"
                 : (deepResearchEnabled 
                     ? "gemini-3.5-flash (Deep Research)" 
-                    : (webSearchEnabled ? "gemini-3.5-flash (Web Grounded)" : "gemini-3.5-flash")))));
+                    : (webSearchEnabled ? "gemini-3.5-flash (Web Grounded)" : activeModel)))));
       if (hasAttachedImage && !usedModelLabel.includes("gemini-3.1-pro-preview")) {
         usedModelLabel = `${usedModelLabel} [gemini-3.1-pro-preview Vision]`;
       }
+
+      const basePrimaryTimeoutMs = getGeminiModelTimeoutMs(activeModel, {
+        isThinking,
+        deepResearchEnabled,
+        hasAttachedImage,
+      });
+      const budgetBeforePrimary = Math.max(0, geminiDeadlineMs - Date.now());
+      // Reserve at least 22s for multi-step fallback if primary is not already the final fallback model
+      const primaryTimeoutMs =
+        activeModel === 'gemini-2.5-flash'
+          ? Math.max(4000, budgetBeforePrimary)
+          : Math.min(basePrimaryTimeoutMs, Math.max(5000, budgetBeforePrimary - 22000));
+
+      console.log(
+        `[Gemini Routing] selectedModelId=${requestedModelId || '(default)'} activeModel=${activeModel} timeoutMs=${primaryTimeoutMs} budgetRemainingMs=${budgetBeforePrimary} tools=${tools.length > 0 ? tools.map(t => Object.keys(t)[0]).join(',') : 'none'} thinking=${isThinking}`
+      );
+
+      let resolvedActualModel = activeModel;
+      let resolvedFallbackReason: string | null = null;
 
       try {
         response = await generateContentWithRetry(ai, {
           model: activeModel,
           contents,
           config
+        }, {
+          retries: 1,
+          delay: 400,
+          timeoutMs: primaryTimeoutMs,
+          deadlineMs: geminiDeadlineMs,
         });
+        if (!response?.text || !String(response.text).trim()) {
+          throw new Error(`Empty response returned by ${activeModel}`);
+        }
       } catch (primaryErr: any) {
-        const errMsg = String(primaryErr?.message || primaryErr || "");
-        const is503 = errMsg.includes("503") || errMsg.includes("high demand") || errMsg.includes("UNAVAILABLE");
-        const isQuotaFreeTier = errMsg.includes("limit: 0") || errMsg.includes("Free Tier") || errMsg.includes("RESOURCE_EXHAUSTED");
-        
-        console.log(`[Primary Model Info] (${activeModel}) status: ${errMsg.slice(0, 150)}. Starting resilient failover...`);
+        const cleanPrimaryErr = sanitizeErrorForLog(primaryErr);
+        const errUpper = cleanPrimaryErr.toUpperCase();
+        const isTimeout = isGeminiTimeoutError(primaryErr);
+        const is503 = errUpper.includes("503") || errUpper.includes("HIGH DEMAND") || errUpper.includes("UNAVAILABLE");
+        const isQuotaFreeTier = errUpper.includes("LIMIT: 0") || errUpper.includes("FREE TIER") || errUpper.includes("RESOURCE_EXHAUSTED");
+        const isModelError = errUpper.includes("404") || errUpper.includes("NOT_FOUND") || errUpper.includes("400") || errUpper.includes("INVALID_ARGUMENT");
 
-        // Intermediate failover: if gemini-3.8-flash or gemini-4-argon, attempt gemini-3.5-flash first
+        const failoverReason = isTimeout
+          ? "Timeout"
+          : is503
+          ? "Cluster Spike"
+          : isQuotaFreeTier
+          ? "Requires Paid Key"
+          : isModelError
+          ? "Model Error"
+          : "Failover";
+        resolvedFallbackReason = failoverReason;
+
+        console.warn(
+          `[Gemini Failover] selectedModelId=${requestedModelId || '(default)'} failedModel=${activeModel} reason="${failoverReason}" details="${cleanPrimaryErr}" budgetRemainingMs=${Math.max(0, geminiDeadlineMs - Date.now())}`
+        );
+
+        // Intermediate failover: try gemini-3.5-flash first if primary wasn't already 3.5 or 2.5
         let fallbackSucceeded = false;
-        if (activeModel !== "gemini-3.5-flash" && activeModel !== "gemini-2.5-flash") {
+        const budgetBeforeMid = geminiDeadlineMs - Date.now();
+        if (activeModel !== "gemini-3.5-flash" && activeModel !== "gemini-2.5-flash" && budgetBeforeMid > 15000) {
           try {
-            const failoverReason = is503 
-              ? "Cluster Spike" 
-              : (isQuotaFreeTier ? "Requires Paid Key" : "Failover");
-            usedModelLabel = `${modelId || activeModel} (${failoverReason} -> gemini-3.5-flash)`;
+            const midTimeoutMs = Math.min(
+              getGeminiModelTimeoutMs("gemini-3.5-flash", { deepResearchEnabled }),
+              Math.max(5000, budgetBeforeMid - 12000)
+            );
+            usedModelLabel = `${requestedModelId || activeModel} (${failoverReason} -> gemini-3.5-flash)`;
+            console.log(
+              `[Gemini Fallback] selectedModelId=${requestedModelId || '(default)'} step=intermediate fallbackModel=gemini-3.5-flash timeoutMs=${midTimeoutMs} reason="${failoverReason}"`
+            );
             response = await generateContentWithRetry(ai, {
               model: "gemini-3.5-flash",
               contents,
               config
+            }, {
+              retries: isTimeout ? 0 : 1,
+              delay: 300,
+              timeoutMs: midTimeoutMs,
+              deadlineMs: geminiDeadlineMs,
             });
+            if (!response?.text || !String(response.text).trim()) {
+              throw new Error("Empty response returned by gemini-3.5-flash");
+            }
+            resolvedActualModel = "gemini-3.5-flash";
             fallbackSucceeded = true;
-          } catch (midErr) {
-            console.log(`[Failover Info] gemini-3.5-flash attempt failed, stepping down to gemini-2.5-flash:`, midErr);
+          } catch (midErr: any) {
+            console.warn(
+              `[Gemini Fallback Failed] step=intermediate fallbackModel=gemini-3.5-flash reason="${isGeminiTimeoutError(midErr) ? 'Timeout' : 'Error'}" details="${sanitizeErrorForLog(midErr)}" budgetRemainingMs=${Math.max(0, geminiDeadlineMs - Date.now())}`
+            );
           }
         }
 
         if (!fallbackSucceeded) {
+          // gemini-2.5-flash does not support Gemini 3/4 thinkingLevel — strip thinkingConfig for clean fallback
+          const fallbackConfig = { ...config };
+          delete fallbackConfig.thinkingConfig;
+          const hasToolsInFallback = Array.isArray(fallbackConfig.tools) && fallbackConfig.tools.length > 0;
+          const budgetBeforeFb1 = Math.max(0, geminiDeadlineMs - Date.now());
+          const fb1TimeoutMs = hasToolsInFallback
+            ? Math.min(getGeminiModelTimeoutMs("gemini-2.5-flash"), Math.max(5000, budgetBeforeFb1 - 6000))
+            : Math.max(4000, budgetBeforeFb1);
+
           try {
-            const failoverReason = is503 
-              ? "Cluster Spike" 
-              : (isQuotaFreeTier ? "Requires Paid Key" : "Fallback");
-            usedModelLabel = `${modelId || activeModel} (${failoverReason} -> gemini-2.5-flash)`;
+            usedModelLabel = `${requestedModelId || activeModel} (${failoverReason} -> gemini-2.5-flash)`;
+            console.log(
+              `[Gemini Fallback] selectedModelId=${requestedModelId || '(default)'} step=secondary fallbackModel=gemini-2.5-flash timeoutMs=${fb1TimeoutMs} reason="${failoverReason}"`
+            );
             response = await generateContentWithRetry(ai, {
               model: "gemini-2.5-flash",
               contents,
-              config
+              config: fallbackConfig
+            }, {
+              retries: 0,
+              timeoutMs: fb1TimeoutMs,
+              deadlineMs: geminiDeadlineMs,
             });
+            resolvedActualModel = "gemini-2.5-flash";
           } catch (fallback1Err: any) {
-            console.log(`[Fallback Info] Step 1 status: ${fallback1Err.message || fallback1Err}. Attempting direct fallback without tools...`);
+            console.warn(
+              `[Gemini Fallback Failed] step=secondary fallbackModel=gemini-2.5-flash details="${sanitizeErrorForLog(fallback1Err)}" budgetRemainingMs=${Math.max(0, geminiDeadlineMs - Date.now())}`
+            );
+            if (!hasToolsInFallback) {
+              throw fallback1Err;
+            }
             try {
-              const configNoTools = { ...config };
+              const configNoTools = { ...fallbackConfig };
               delete configNoTools.tools;
-              delete configNoTools.thinkingConfig;
-              usedModelLabel = `${modelId || activeModel} (Direct Fallback)`;
+              const fb2TimeoutMs = Math.max(4000, geminiDeadlineMs - Date.now());
+              usedModelLabel = `${requestedModelId || activeModel} (${failoverReason} Direct -> gemini-2.5-flash)`;
+              console.log(
+                `[Gemini Fallback] selectedModelId=${requestedModelId || '(default)'} step=direct_no_tools fallbackModel=gemini-2.5-flash timeoutMs=${fb2TimeoutMs} reason="${failoverReason}"`
+              );
               response = await generateContentWithRetry(ai, {
                 model: "gemini-2.5-flash",
                 contents,
                 config: configNoTools
+              }, {
+                retries: 0,
+                timeoutMs: fb2TimeoutMs,
+                deadlineMs: geminiDeadlineMs,
               });
+              resolvedActualModel = "gemini-2.5-flash";
             } catch (fallback2Err: any) {
-              console.log("[Fallback Info] All Gemini API attempts exhausted:", fallback2Err);
+              console.error(
+                `[Gemini Fallback Exhausted] selectedModelId=${requestedModelId || '(default)'} details="${sanitizeErrorForLog(fallback2Err)}"`
+              );
               throw fallback2Err;
             }
           }
         }
       }
+
+      console.log(
+        `[Gemini Complete] selectedModelId=${requestedModelId || '(default)'} resolvedModel=${resolvedActualModel} fallbackReason=${resolvedFallbackReason || 'none'} elapsedMs=${Date.now() - requestStartedAt}`
+      );
 
       // Extract search grounding sources if present
       const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
@@ -1232,8 +1497,9 @@ Here are the latest global headlines compiled across our telemetry channels:
       });
     }
   } catch (error: any) {
-    console.error("API Chat Error:", error);
-    const errorStr = String(error.message || error).toUpperCase();
+    const safeErrSummary = sanitizeErrorForLog(error);
+    console.error("API Chat Error:", safeErrSummary);
+    const errorStr = String(error?.message || error).toUpperCase();
     const isQuotaError = 
       errorStr.includes("QUOTA") || 
       errorStr.includes("RESOURCE_EXHAUSTED") || 
@@ -1262,13 +1528,11 @@ Need further details or a specific breakdown on a topic? Feel free to ask!`,
       });
     }
 
-    // Adaptive recovery response for unexpected backend errors
-    const lastUserMsg = (req.body.messages || []).filter((m: any) => m.role === "user").pop()?.content || "";
-    const cleanErr = cleanErrorText(error.message || String(error));
-    return res.json({
-      content: `I received your prompt: "${lastUserMsg}"\n\n⚠️ **System Status**: \`${cleanErr || 'Unexpected server error'}\`\n\n*If you are running the project on Vercel or external hosting, make sure \`GEMINI_API_KEY\` is added to your project's Environment Variables panel.*`,
-      modelUsed: "Vibranium AI (Adaptive Recovery)",
-      sources: []
+    // Propagate clean error status (504 on timeout, 502 on upstream failure) without fake model output
+    const cleanErr = cleanErrorText(safeErrSummary);
+    const statusCode = isGeminiTimeoutError(error) ? 504 : 502;
+    return res.status(statusCode).json({
+      error: cleanErr || 'Backend AI model request timed out or failed.',
     });
   }
 });
@@ -1302,11 +1566,13 @@ Text to translate:
 ${text}
 """`;
 
+      const translateDeadlineMs = Date.now() + Math.min(GEMINI_TOTAL_BUDGET_MS, 42000);
       const candidateModels = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-3.5-flash"];
       let response: any = null;
       let lastErr: any = null;
 
       for (const modelName of candidateModels) {
+        if (translateDeadlineMs - Date.now() <= 2000) break;
         try {
           response = await generateContentWithRetry(ai, {
             model: modelName,
@@ -1315,11 +1581,15 @@ ${text}
               responseMimeType: "application/json",
               temperature: 0.2,
             }
+          }, {
+            retries: 0,
+            timeoutMs: 9000,
+            deadlineMs: translateDeadlineMs,
           });
           if (response?.text) break;
         } catch (err: any) {
           lastErr = err;
-          console.warn(`[Translate] Model ${modelName} attempt failed:`, err?.message || err);
+          console.warn(`[Translate] model=${modelName} failed reason="${sanitizeErrorForLog(err)}"`);
         }
       }
 
@@ -2296,26 +2566,20 @@ Return ONLY a raw JSON object (no markdown, no backticks, pure JSON):
 
         let response: any = null;
         try {
-          response = await Promise.race([
-            generateContentWithRetry(ai, {
-              model: "gemini-2.5-flash",
-              contents: prompt,
-              config: {
-                tools: [{ googleSearch: {} }],
-                temperature: 0.2,
-              }
-            }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("News grounding timeout")), 4500))
-          ]);
+          response = await generateContentWithRetry(ai, {
+            model: "gemini-2.5-flash",
+            contents: prompt,
+            config: {
+              tools: [{ googleSearch: {} }],
+              temperature: 0.2,
+            }
+          }, { retries: 0, timeoutMs: 4500 });
         } catch {
-          response = await Promise.race([
-            ai.models.generateContent({
-              model: "gemini-2.5-flash",
-              contents: prompt,
-              config: { temperature: 0.2 }
-            }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("News synthesis timeout")), 3500))
-          ]);
+          response = await generateContentWithRetry(ai, {
+            model: "gemini-2.5-flash",
+            contents: prompt,
+            config: { temperature: 0.2 }
+          }, { retries: 0, timeoutMs: 3500 });
         }
 
         const rawText = response?.text || "";

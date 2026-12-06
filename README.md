@@ -68,7 +68,7 @@ Discover the sleek, futuristic aesthetics of **Vibranium AI**, designed with obs
 Vibranium AI is built from the ground up to deliver a lightning-fast, secure, and versatile artificial intelligence workflow across desktop and mobile devices.
 
 ### 🧠 Multimodal AI Intelligence & Model Switcher
-- **Next-Gen Gemini Models**: Powered by Google's cutting-edge `Gemini 3.6 Flash`, `Gemini 3.7 Flash`, and `Gemini 3.1 Pro` reasoning pipelines.
+- **Next-Gen Gemini Models**: Powered by Google's cutting-edge `Gemini 3.8 Flash`, `Gemini 3.5 Flash`, and `Gemini 3.1 Pro` reasoning pipelines.
 - **Multimodal Uploads**: Seamlessly process, inspect, and analyze high-resolution images, documents (PDF, DOCX, XLSX), audio clips, and code snippets.
 - **Search & Live Grounding**: Query real-time facts, current events, weather forecasts, and technical documentation with web grounding.
 
