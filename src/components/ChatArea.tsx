@@ -1393,7 +1393,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
   // In-line translation for chat bubble
   const handleTranslateBubble = async (messageId: string, content: string) => {
     try {
-      const response = await fetch(getApiUrl('/api/translate'), {
+      const response = await safeApiFetch('/api/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1406,9 +1406,13 @@ ${generateSmartOfflineFallback(textToSend)}`;
         const data = await response.json();
         setMessages(prev => prev.map(m => m.id === messageId ? { ...m, translatedContent: data.translatedText } : m));
         setTranslatingMessageId(null);
+      } else {
+        const errData = await response.json().catch(() => ({}));
+        showToast(errData?.error || 'Translation backend returned an error.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Bubble translation failed:", err);
+      showToast(err?.message || 'Translation failed.');
     }
   };
 

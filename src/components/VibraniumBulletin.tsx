@@ -113,6 +113,7 @@ export default function VibraniumBulletin() {
   const [cityInput, setCityInput] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [locationToast, setLocationToast] = useState<string | null>(null);
+  const [newsError, setNewsError] = useState<string | null>(null);
 
   const fetchNewsData = async (
     category: string,
@@ -122,6 +123,7 @@ export default function VibraniumBulletin() {
     lonOverride?: number
   ) => {
     setLoading(true);
+    setNewsError(null);
     try {
       const targetCity = cityOverride !== undefined ? cityOverride : userCity;
       const targetLat = latOverride !== undefined ? latOverride : userCoords?.lat;
@@ -140,10 +142,12 @@ export default function VibraniumBulletin() {
         const json = await res.json();
         setData(json);
       } else {
-        throw new Error('Failed to fetch news from server API');
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || `Failed to fetch news from server API (HTTP ${res.status})`);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching live news:', err);
+      setNewsError(err?.message || 'Unable to connect to the Vibranium Bulletin backend.');
     } finally {
       setLoading(false);
     }
@@ -352,6 +356,19 @@ export default function VibraniumBulletin() {
             </button>
           ))}
         </div>
+
+        {newsError && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-400 flex items-center justify-between gap-3">
+            <span>{newsError}</span>
+            <button
+              type="button"
+              onClick={() => fetchNewsData(activeCategory, true)}
+              className="shrink-0 rounded-full bg-red-500/20 hover:bg-red-500/30 px-3 py-1 font-semibold text-red-200 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* Main Content Layout Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">

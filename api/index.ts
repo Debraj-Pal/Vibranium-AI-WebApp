@@ -4,10 +4,45 @@ import dotenv from "dotenv";
 import fs from "fs";
 import { GoogleGenAI, ThinkingLevel, GenerateVideosOperation } from "@google/genai";
 
-dotenv.config();
+if (fs.existsSync(path.join(process.cwd(), ".env"))) {
+  dotenv.config({ quiet: true } as any);
+}
+
+const cleanEnvVal = (val?: string | null): string => {
+  if (!val) return "";
+  return val.trim().replace(/^["']+|["']+$/g, "").trim();
+};
+
+async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 4000): Promise<globalThis.Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const app = express();
 const PORT = 3000;
+
+// If Vercel's runtime already parsed req.body as an own property, prevent express.json from re-reading an empty stream
+app.use((req: any, _res, next) => {
+  const bodyDesc = Object.getOwnPropertyDescriptor(req, "body");
+  if (bodyDesc && "value" in bodyDesc && bodyDesc.value !== undefined && bodyDesc.value !== null) {
+    if (typeof bodyDesc.value === "string" && req.headers["content-type"]?.includes("application/json")) {
+      try {
+        req.body = JSON.parse(bodyDesc.value);
+      } catch {
+        // leave as string if invalid JSON
+      }
+    }
+    if (typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+      req._body = true;
+    }
+  }
+  next();
+});
 
 app.use(express.json({ limit: "50mb" } as any));
 app.use(express.urlencoded({ limit: "50mb", extended: true } as any));
@@ -40,24 +75,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// Health Check Endpoint
-app.get("/api/health", (req, res) => {
-  res.json({
-    ok: true,
-    status: "online",
-    environment: process.env.VERCEL ? "vercel" : "node",
-    geminiConfigured: !!(
-      (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY") ||
-      process.env.VITE_GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY
-    )
-  });
-});
-
-// Dynamic Firebase Configuration API
-app.get("/api/firebase-config", (req, res) => {
-
-
+function resolveFirebaseConfig() {
   let fileConfig: any = {};
   try {
     const configPath = path.join(process.cwd(), "firebase-applet-config.json");
@@ -67,20 +85,54 @@ app.get("/api/firebase-config", (req, res) => {
   } catch (e) {
     console.warn("Could not dynamically load firebase-applet-config.json:", e);
   }
-  const projectId = process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || fileConfig.projectId || "vibranium-web-app";
+
+  const projectId =
+    cleanEnvVal(process.env.VITE_FIREBASE_PROJECT_ID) ||
+    cleanEnvVal(process.env.FIREBASE_PROJECT_ID) ||
+    cleanEnvVal(fileConfig.projectId) ||
+    "vibranium-web-app";
   const isDefaultProj = projectId === "stone-ivy-zttsj";
+  const envDbId =
+    cleanEnvVal(process.env.VITE_FIREBASE_DATABASE_ID) ||
+    cleanEnvVal(process.env.FIREBASE_DATABASE_ID);
+  const fileDbId = cleanEnvVal(fileConfig.firestoreDatabaseId);
+  const databaseId =
+    envDbId ||
+    fileDbId ||
+    (isDefaultProj ? "ai-studio-e02cd6e0-fb0b-404c-a861-2b79907bb840" : "(default)");
 
-  const config = {
-    apiKey: process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || fileConfig.apiKey || "",
-    authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN || process.env.FIREBASE_AUTH_DOMAIN || fileConfig.authDomain || "",
-    projectId: projectId,
-    storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET || process.env.FIREBASE_STORAGE_BUCKET || fileConfig.storageBucket || "",
-    messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID || process.env.FIREBASE_MESSAGING_SENDER_ID || fileConfig.messagingSenderId || "",
-    appId: process.env.VITE_FIREBASE_APP_ID || process.env.FIREBASE_APP_ID || fileConfig.appId || "",
-    databaseId: process.env.VITE_FIREBASE_DATABASE_ID || process.env.FIREBASE_DATABASE_ID || fileConfig.firestoreDatabaseId || "(default)"
+  return {
+    apiKey: cleanEnvVal(process.env.VITE_FIREBASE_API_KEY) || cleanEnvVal(process.env.FIREBASE_API_KEY) || cleanEnvVal(fileConfig.apiKey),
+    authDomain: cleanEnvVal(process.env.VITE_FIREBASE_AUTH_DOMAIN) || cleanEnvVal(process.env.FIREBASE_AUTH_DOMAIN) || cleanEnvVal(fileConfig.authDomain),
+    projectId,
+    storageBucket: cleanEnvVal(process.env.VITE_FIREBASE_STORAGE_BUCKET) || cleanEnvVal(process.env.FIREBASE_STORAGE_BUCKET) || cleanEnvVal(fileConfig.storageBucket),
+    messagingSenderId: cleanEnvVal(process.env.VITE_FIREBASE_MESSAGING_SENDER_ID) || cleanEnvVal(process.env.FIREBASE_MESSAGING_SENDER_ID) || cleanEnvVal(fileConfig.messagingSenderId),
+    appId: cleanEnvVal(process.env.VITE_FIREBASE_APP_ID) || cleanEnvVal(process.env.FIREBASE_APP_ID) || cleanEnvVal(fileConfig.appId),
+    databaseId
   };
+}
 
-  res.json(config);
+// Health Check Endpoint
+app.get("/api/health", (req, res) => {
+  const fb = resolveFirebaseConfig();
+  const geminiKey = cleanEnvVal(process.env.GEMINI_API_KEY) || cleanEnvVal(process.env.VITE_GEMINI_API_KEY) || cleanEnvVal(process.env.GOOGLE_API_KEY);
+  const openRouterKey = cleanEnvVal(process.env.OPENROUTER_API_KEY) || cleanEnvVal(process.env.VITE_OPENROUTER_API_KEY) || cleanEnvVal(process.env.OPEN_ROUTER_API_KEY) || cleanEnvVal(process.env.OPENROUTER_KEY);
+  res.json({
+    ok: true,
+    status: "online",
+    environment: process.env.VERCEL ? "vercel" : "node",
+    nodeVersion: process.version,
+    geminiConfigured: !!(geminiKey && geminiKey !== "MY_GEMINI_API_KEY"),
+    openRouterConfigured: !!openRouterKey,
+    firebaseConfigured: !!fb.apiKey,
+    firebaseProjectId: fb.projectId,
+    firebaseDatabaseId: fb.databaseId
+  });
+});
+
+// Dynamic Firebase Configuration API
+app.get("/api/firebase-config", (req, res) => {
+  res.json(resolveFirebaseConfig());
 });
 
 
@@ -190,10 +242,13 @@ async function extractTextFromAttachedFile(file: { name: string; mimeType?: stri
 
 // Helper to get Gemini Client dynamically with latest env vars
 function getAiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (apiKey && apiKey.trim() !== "" && apiKey !== "MY_GEMINI_API_KEY") {
+  const apiKey =
+    cleanEnvVal(process.env.GEMINI_API_KEY) ||
+    cleanEnvVal(process.env.VITE_GEMINI_API_KEY) ||
+    cleanEnvVal(process.env.GOOGLE_API_KEY);
+  if (apiKey && apiKey !== "MY_GEMINI_API_KEY") {
     try {
-      return new GoogleGenAI({ apiKey: apiKey.trim() });
+      return new GoogleGenAI({ apiKey });
     } catch (error) {
       console.error("Failed to initialize Gemini API client:", error);
     }
@@ -684,21 +739,25 @@ When the user asks about weather, climate, temperature, or location, proactively
 
       if (modelId && NON_GEMINI_MODELS[modelId]) {
         const info = NON_GEMINI_MODELS[modelId];
-        const openRouterKey = process.env.OPENROUTER_API_KEY || process.env.VITE_OPENROUTER_API_KEY || process.env.OPEN_ROUTER_API_KEY || process.env.OPENROUTER_KEY;
+        const openRouterKey =
+          cleanEnvVal(process.env.OPENROUTER_API_KEY) ||
+          cleanEnvVal(process.env.VITE_OPENROUTER_API_KEY) ||
+          cleanEnvVal(process.env.OPEN_ROUTER_API_KEY) ||
+          cleanEnvVal(process.env.OPENROUTER_KEY);
         
         let foundProviderKey: string | undefined = undefined;
         let foundEnvName: string | undefined = undefined;
         for (const envName of info.providerEnvKeys) {
-          const val = process.env[envName] || process.env[`VITE_${envName}`];
-          if (val && val.trim() !== '') {
-            foundProviderKey = val.trim();
+          const val = cleanEnvVal(process.env[envName]) || cleanEnvVal(process.env[`VITE_${envName}`]);
+          if (val) {
+            foundProviderKey = val;
             foundEnvName = envName;
             break;
           }
         }
 
         // 1. Try OpenRouter candidate models if key is present
-        if (openRouterKey && openRouterKey.trim() !== '') {
+        if (openRouterKey) {
           const formattedMessages = [
             { role: 'system', content: finalSystemInstruction },
             ...messages.map((m: any) => ({
@@ -712,11 +771,11 @@ When the user asks about weather, climate, temperature, or location, proactively
 
           for (const candidateModel of info.openRouterModels) {
             try {
-              const orRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+              const orRes = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
                 method: 'POST',
                 headers: {
-                  'Authorization': `Bearer ${openRouterKey.trim()}`,
-                  'HTTP-Referer': process.env.APP_URL || 'https://vibranium.ai',
+                  'Authorization': `Bearer ${openRouterKey}`,
+                  'HTTP-Referer': cleanEnvVal(process.env.APP_URL) || 'https://vibranium.ai',
                   'X-Title': 'Vibranium AI',
                   'Content-Type': 'application/json'
                 },
@@ -725,7 +784,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                   messages: formattedMessages,
                   temperature: temperature !== undefined ? Number(temperature) : 0.7
                 })
-              });
+              }, 12000);
 
               if (orRes.ok) {
                 const orData = await orRes.json();
@@ -763,7 +822,7 @@ When the user asks about weather, climate, temperature, or location, proactively
         if (foundProviderKey) {
           try {
             if (modelId === 'sonar-2') {
-              const pxRes = await fetch('https://api.perplexity.ai/chat/completions', {
+              const pxRes = await fetchWithTimeout('https://api.perplexity.ai/chat/completions', {
                 method: 'POST',
                 headers: {
                   'Authorization': `Bearer ${foundProviderKey}`,
@@ -776,7 +835,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                     ...messages.map((m: any) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content || '' }))
                   ]
                 })
-              });
+              }, 15000);
               if (pxRes.ok) {
                 const pxData = await pxRes.json();
                 const replyContent = pxData.choices?.[0]?.message?.content;
@@ -789,7 +848,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                 }
               }
             } else if (modelId === 'gpt-5-6-terra' || modelId === 'gpt-5-6-sol') {
-              const oaRes = await fetch('https://api.openai.com/v1/chat/completions', {
+              const oaRes = await fetchWithTimeout('https://api.openai.com/v1/chat/completions', {
                 method: 'POST',
                 headers: {
                   'Authorization': `Bearer ${foundProviderKey}`,
@@ -802,7 +861,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                     ...messages.map((m: any) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content || '' }))
                   ]
                 })
-              });
+              }, 15000);
               if (oaRes.ok) {
                 const oaData = await oaRes.json();
                 const replyContent = oaData.choices?.[0]?.message?.content;
@@ -815,7 +874,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                 }
               }
             } else if (modelId === 'claude-sonnet-5' || modelId === 'claude-opus-5') {
-              const antRes = await fetch('https://api.anthropic.com/v1/messages', {
+              const antRes = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
                 method: 'POST',
                 headers: {
                   'x-api-key': foundProviderKey,
@@ -828,7 +887,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                   max_tokens: 4096,
                   messages: messages.map((m: any) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content || '' }))
                 })
-              });
+              }, 15000);
               if (antRes.ok) {
                 const antData = await antRes.json();
                 const replyContent = antData.content?.[0]?.text;
@@ -841,7 +900,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                 }
               }
             } else if (modelId === 'kimi-k3') {
-              const msRes = await fetch('https://api.moonshot.cn/v1/chat/completions', {
+              const msRes = await fetchWithTimeout('https://api.moonshot.cn/v1/chat/completions', {
                 method: 'POST',
                 headers: {
                   'Authorization': `Bearer ${foundProviderKey}`,
@@ -854,7 +913,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                     ...messages.map((m: any) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content || '' }))
                   ]
                 })
-              });
+              }, 15000);
               if (msRes.ok) {
                 const msData = await msRes.json();
                 const replyContent = msData.choices?.[0]?.message?.content;
@@ -867,7 +926,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                 }
               }
             } else if (modelId === 'grok-4-5') {
-              const xaiRes = await fetch('https://api.x.ai/v1/chat/completions', {
+              const xaiRes = await fetchWithTimeout('https://api.x.ai/v1/chat/completions', {
                 method: 'POST',
                 headers: {
                   'Authorization': `Bearer ${foundProviderKey}`,
@@ -880,7 +939,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                     ...messages.map((m: any) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content || '' }))
                   ]
                 })
-              });
+              }, 15000);
               if (xaiRes.ok) {
                 const xaiData = await xaiRes.json();
                 const replyContent = xaiData.choices?.[0]?.message?.content;
@@ -893,7 +952,7 @@ When the user asks about weather, climate, temperature, or location, proactively
                 }
               }
             } else if (modelId === 'glm-5-2') {
-              const zpRes = await fetch('https://open.bigmodel.cn/api/paas/v4/chat/completions', {
+              const zpRes = await fetchWithTimeout('https://open.bigmodel.cn/api/paas/v4/chat/completions', {
                 method: 'POST',
                 headers: {
                   'Authorization': `Bearer ${foundProviderKey}`,
@@ -1214,7 +1273,7 @@ Need further details or a specific breakdown on a topic? Feel free to ask!`,
 // Translation API Route (Detect & Translate)
 app.post("/api/translate", async (req, res) => {
   try {
-    const { text, targetLanguage } = req.body;
+    const { text, targetLanguage } = req.body || {};
 
     if (!text || !targetLanguage) {
       return res.status(400).json({ error: "Missing 'text' or 'targetLanguage'" });
@@ -1240,27 +1299,53 @@ Text to translate:
 ${text}
 """`;
 
-      const response = await generateContentWithRetry(ai, {
-        model: "gemini-2.5-flash",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          temperature: 0.2,
+      const candidateModels = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-3.5-flash"];
+      let response: any = null;
+      let lastErr: any = null;
+
+      for (const modelName of candidateModels) {
+        try {
+          response = await generateContentWithRetry(ai, {
+            model: modelName,
+            contents: prompt,
+            config: {
+              responseMimeType: "application/json",
+              temperature: 0.2,
+            }
+          });
+          if (response?.text) break;
+        } catch (err: any) {
+          lastErr = err;
+          console.warn(`[Translate] Model ${modelName} attempt failed:`, err?.message || err);
         }
-      });
+      }
+
+      if (!response?.text) {
+        throw lastErr || new Error("All Gemini translation models failed.");
+      }
 
       const responseText = response.text?.trim() || "{}";
       try {
-        const result = JSON.parse(responseText);
+        const cleanedJson = responseText.replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
+        const result = JSON.parse(cleanedJson);
         return res.json({
           translatedText: result.translatedText || text,
           detectedLanguage: result.detectedLanguage || "Auto-detected",
         });
-      } catch (jsonErr) {
-        // Fallback parse
+      } catch {
+        const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          try {
+            const parsed = JSON.parse(jsonMatch[0]);
+            return res.json({
+              translatedText: parsed.translatedText || text,
+              detectedLanguage: parsed.detectedLanguage || "Auto-detected",
+            });
+          } catch {}
+        }
         return res.json({
-          translatedText: responseText.replace(/\{.*\}/, ""),
-          detectedLanguage: "Unknown",
+          translatedText: responseText.replace(/\{.*\}/, "").trim() || responseText,
+          detectedLanguage: "Auto-detected",
         });
       }
     } else {
@@ -1273,7 +1358,8 @@ ${text}
     }
   } catch (error: any) {
     console.error("API Translate Error:", error);
-    res.status(500).json({ error: error.message || "An error occurred during translation." });
+    const cleaned = cleanErrorText(error?.message || String(error)) || "An error occurred during translation.";
+    res.status(500).json({ error: cleaned });
   }
 });
 
@@ -1299,7 +1385,7 @@ async function fetchLiveMarkets() {
     const marketResults = await Promise.all(
       marketSymbols.map(async (m) => {
         try {
-          const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(m.symbol)}`);
+          const res = await fetchWithTimeout(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(m.symbol)}`, {}, 3000);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const json = await res.json();
           const meta = json.chart.result[0].meta;
@@ -1352,7 +1438,7 @@ async function fetchLiveMarkets() {
     const trendingResults = await Promise.all(
       trendingSymbols.map(async (c) => {
         try {
-          const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(c.symbol)}`);
+          const res = await fetchWithTimeout(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(c.symbol)}`, {}, 3000);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const json = await res.json();
           const meta = json.chart.result[0].meta;
@@ -1412,24 +1498,43 @@ async function getRealNewsPhoto(headline: string): Promise<string> {
   const cleanTitle = headline.split(' - ')[0].replace(/[^a-zA-Z0-9 ]/g, '').trim();
   const searchKeywords = cleanTitle.split(' ').filter(w => w.length > 2).slice(0, 5).join(' ');
 
-  // 1. DuckDuckGo Real-Time Photo Search
+  // 1. Wikipedia Article Photo (Fast and datacenter-friendly)
+  try {
+    const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&format=json&prop=pageimages&pithumbsize=1000&generator=search&gsrsearch=${encodeURIComponent(searchKeywords)}&gsrlimit=3`;
+    const res = await fetchWithTimeout(wikiUrl, {}, 1800);
+    const json = await res.json();
+    if (json.query && json.query.pages) {
+      const pages = Object.values(json.query.pages) as any[];
+      for (const page of pages) {
+        if (page.thumbnail && page.thumbnail.source) {
+          const src = page.thumbnail.source;
+          const lower = src.toLowerCase();
+          if (!lower.endsWith('.svg') && !lower.includes('logo') && !lower.includes('flag')) {
+            return src;
+          }
+        }
+      }
+    }
+  } catch {}
+
+  // 2. DuckDuckGo Real-Time Photo Search with short timeout
   try {
     const tokenUrl = `https://duckduckgo.com/?q=${encodeURIComponent(searchKeywords + " news photo")}&iax=images&ia=images`;
-    const tokenRes = await fetch(tokenUrl, {
+    const tokenRes = await fetchWithTimeout(tokenUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
       }
-    });
+    }, 1800);
     const html = await tokenRes.text();
     const tokenMatch = html.match(/vqd=([\d-]+)/) || html.match(/vqd=["']([^"']+)["']/);
     if (tokenMatch) {
       const vqd = tokenMatch[1];
       const imgApiUrl = `https://duckduckgo.com/i.js?l=en-us&o=json&q=${encodeURIComponent(searchKeywords)}&vqd=${vqd}&f=,,,`;
-      const imgRes = await fetch(imgApiUrl, {
+      const imgRes = await fetchWithTimeout(imgApiUrl, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
         }
-      });
+      }, 1800);
       if (imgRes.ok) {
         const imgData = await imgRes.json();
         if (imgData.results && imgData.results.length > 0) {
@@ -1445,26 +1550,7 @@ async function getRealNewsPhoto(headline: string): Promise<string> {
         }
       }
     }
-  } catch (e) {}
-
-  // 2. Wikipedia Article Photo
-  try {
-    const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&format=json&prop=pageimages&pithumbsize=1000&generator=search&gsrsearch=${encodeURIComponent(searchKeywords)}&gsrlimit=3`;
-    const res = await fetch(wikiUrl);
-    const json = await res.json();
-    if (json.query && json.query.pages) {
-      const pages = Object.values(json.query.pages) as any[];
-      for (const page of pages) {
-        if (page.thumbnail && page.thumbnail.source) {
-          const src = page.thumbnail.source;
-          const lower = src.toLowerCase();
-          if (!lower.endsWith('.svg') && !lower.includes('logo') && !lower.includes('flag')) {
-            return src;
-          }
-        }
-      }
-    }
-  } catch (e) {}
+  } catch {}
 
   return getTopicFallbackImage(headline);
 }
@@ -1553,7 +1639,7 @@ async function fetchLiveRssNews(category: string) {
 
   const parseFeed = async (query: string) => {
     const rssUrl = `https://news.google.com/rss/search?q=${query}&hl=en-IN&gl=IN&ceid=IN:en`;
-    const res = await fetch(rssUrl);
+    const res = await fetchWithTimeout(rssUrl, {}, 3500);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const xml = await res.text();
 
@@ -1775,7 +1861,7 @@ async function fetchRealtimeWeather(cityName?: string, latStr?: string, lonStr?:
   if (lat === null || lon === null || isNaN(lat) || isNaN(lon)) {
     try {
       const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(resolvedCity)}&count=1&language=en&format=json`;
-      const geoRes = await fetch(geoUrl);
+      const geoRes = await fetchWithTimeout(geoUrl, {}, 2500);
       if (geoRes.ok) {
         const geoData = await geoRes.json();
         if (geoData.results && geoData.results.length > 0) {
@@ -1800,7 +1886,7 @@ async function fetchRealtimeWeather(cityName?: string, latStr?: string, lonStr?:
 
   try {
     const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto`;
-    const res = await fetch(weatherUrl);
+    const res = await fetchWithTimeout(weatherUrl, {}, 3000);
     if (res.ok) {
       const wData = await res.json();
       const current = wData.current || {};
@@ -2205,22 +2291,37 @@ Return ONLY a raw JSON object (no markdown, no backticks, pure JSON):
   ]
 }`;
 
-        const response = await generateContentWithRetry(ai, {
-          model: "gemini-3.6-flash",
-          contents: prompt,
-          config: {
-            tools: [{ googleSearch: {} }],
-            temperature: 0.2,
-          }
-        });
+        let response: any = null;
+        try {
+          response = await Promise.race([
+            generateContentWithRetry(ai, {
+              model: "gemini-2.5-flash",
+              contents: prompt,
+              config: {
+                tools: [{ googleSearch: {} }],
+                temperature: 0.2,
+              }
+            }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("News grounding timeout")), 4500))
+          ]);
+        } catch {
+          response = await Promise.race([
+            ai.models.generateContent({
+              model: "gemini-2.5-flash",
+              contents: prompt,
+              config: { temperature: 0.2 }
+            }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("News synthesis timeout")), 3500))
+          ]);
+        }
 
-        const rawText = response.text || "";
+        const rawText = response?.text || "";
         const jsonMatch = rawText.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
           geminiNewsData = JSON.parse(jsonMatch[0]);
         }
       } catch (geminiErr) {
-        // Silent fallback to RAG RSS structured data on quota error
+        // Silent fallback to RAG RSS structured data on quota error or timeout
       }
     }
 
@@ -2263,9 +2364,9 @@ Return ONLY a raw JSON object (no markdown, no backticks, pure JSON):
       finalNews = finalNews.length > 0 ? finalNews : curated.news;
     }
 
-    // Assign realistic photos based on headline topic
+    // Assign realistic photos based on headline topic (reuse existing imageUrls where already fetched)
     if (heroStory) {
-      if (!heroStory.imageUrl || heroStory.imageUrl.includes('unsplash.com') || heroStory.imageUrl.includes('/dras_hero')) {
+      if (!heroStory.imageUrl || heroStory.imageUrl.includes('/dras_hero')) {
         heroStory.imageUrl = await getRealNewsPhoto(heroStory.title);
       }
     }
@@ -2273,7 +2374,7 @@ Return ONLY a raw JSON object (no markdown, no backticks, pure JSON):
     finalNews = await Promise.all(
       finalNews.map(async (item: any) => {
         if (!item.imageUrl || item.imageUrl.includes('unsplash.com/photo-1541872703')) {
-          item.imageUrl = await getRealNewsPhoto(item.title);
+          item.imageUrl = getTopicFallbackImage(item.title);
         }
         return item;
       })
@@ -2316,18 +2417,19 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 
 export { app };
 
-export default function handler(req: any, res: any) {
+export default function handler(req: any, res: any): Promise<void> {
   if (req && req.url) {
     const qIdx = req.url.indexOf("?");
-    if (qIdx >= 0) {
-      const params = new URLSearchParams(req.url.slice(qIdx + 1));
-      const rawPath = params.get("__path");
-      if (rawPath !== null) {
-        params.delete("__path");
-        const remaining = params.toString();
-        const cleanPath = rawPath.replace(/^\/+/, "");
-        req.url = `/api/${cleanPath}${remaining ? `?${remaining}` : ""}`;
-      }
+    const params = new URLSearchParams(qIdx >= 0 ? req.url.slice(qIdx + 1) : "");
+    const rawPath =
+      params.get("__path") ??
+      (typeof req.query?.__path === "string" ? req.query.__path : null);
+
+    if (rawPath !== null) {
+      params.delete("__path");
+      const remaining = params.toString();
+      const cleanPath = rawPath.replace(/^\/+/, "");
+      req.url = `/api/${cleanPath}${remaining ? `?${remaining}` : ""}`;
     } else if (req.headers) {
       const orig =
         (req.headers["x-vercel-original-uri"] as string) ||
@@ -2337,5 +2439,21 @@ export default function handler(req: any, res: any) {
       }
     }
   }
-  return app(req, res);
+
+  return new Promise<void>((resolve) => {
+    const done = () => resolve();
+    res.once("finish", done);
+    res.once("close", done);
+    try {
+      app(req, res);
+    } catch (err: any) {
+      console.error("[Vercel Handler Fatal Error]:", err);
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ error: err?.message || "Internal serverless handler error" }));
+      }
+      resolve();
+    }
+  });
 }

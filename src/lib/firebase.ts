@@ -2,24 +2,38 @@ import { initializeApp, getApps, deleteApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
-const metaEnv = (import.meta as any).env || {};
+const AI_STUDIO_DEFAULT_PROJECT = 'stone-ivy-zttsj';
+const AI_STUDIO_DEFAULT_DB = 'ai-studio-e02cd6e0-fb0b-404c-a861-2b79907bb840';
 
-const currentProjectId = metaEnv.VITE_FIREBASE_PROJECT_ID || "vibranium-web-app";
-const isDefaultProject = currentProjectId === "stone-ivy-zttsj";
-
-const defaultFirebaseConfig = {
-  apiKey: metaEnv.VITE_FIREBASE_API_KEY || "",
-  authDomain: metaEnv.VITE_FIREBASE_AUTH_DOMAIN || "",
-  projectId: currentProjectId,
-  storageBucket: metaEnv.VITE_FIREBASE_STORAGE_BUCKET || "",
-  messagingSenderId: metaEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || "",
-  appId: metaEnv.VITE_FIREBASE_APP_ID || ""
+const cleanVal = (val?: string): string => {
+  if (!val || typeof val !== 'string') return '';
+  return val.trim().replace(/^["']+|["']+$/g, '').trim();
 };
 
-// Default Firestore configuration
-const customDbId = metaEnv.VITE_FIREBASE_DATABASE_ID;
-const systemDefaultDbId = isDefaultProject ? "ai-studio-e02cd6e0-fb0b-404c-a861-2b79907bb840" : undefined;
-const defaultDbId = customDbId !== undefined ? customDbId : systemDefaultDbId;
+const resolveFirestoreDatabaseId = (projectId: string, rawDbId?: string): string | undefined => {
+  const cleaned = cleanVal(rawDbId);
+  if (cleaned && cleaned !== '(default)') {
+    return cleaned;
+  }
+  if (projectId === AI_STUDIO_DEFAULT_PROJECT) {
+    return AI_STUDIO_DEFAULT_DB;
+  }
+  return undefined;
+};
+
+const metaEnv = (import.meta as any).env || {};
+
+const currentProjectId = cleanVal(metaEnv.VITE_FIREBASE_PROJECT_ID) || 'vibranium-web-app';
+const defaultFirebaseConfig = {
+  apiKey: cleanVal(metaEnv.VITE_FIREBASE_API_KEY),
+  authDomain: cleanVal(metaEnv.VITE_FIREBASE_AUTH_DOMAIN),
+  projectId: currentProjectId,
+  storageBucket: cleanVal(metaEnv.VITE_FIREBASE_STORAGE_BUCKET),
+  messagingSenderId: cleanVal(metaEnv.VITE_FIREBASE_MESSAGING_SENDER_ID),
+  appId: cleanVal(metaEnv.VITE_FIREBASE_APP_ID)
+};
+
+const defaultDbId = resolveFirestoreDatabaseId(currentProjectId, metaEnv.VITE_FIREBASE_DATABASE_ID);
 
 // Initialize statically with default configurations first to prevent load-time errors
 let appInstance = initializeApp(defaultFirebaseConfig);
@@ -41,12 +55,24 @@ export async function initFirebaseWithConfig(config: {
     if (apps.length > 0) {
       await Promise.all(apps.map(app => deleteApp(app)));
     }
-    appInstance = initializeApp(config);
-    db = config.databaseId ? getFirestore(appInstance, config.databaseId) : getFirestore(appInstance);
+    const cleanProjectId = cleanVal(config.projectId) || 'vibranium-web-app';
+    const cleanConfig = {
+      apiKey: cleanVal(config.apiKey),
+      authDomain: cleanVal(config.authDomain),
+      projectId: cleanProjectId,
+      storageBucket: cleanVal(config.storageBucket),
+      messagingSenderId: cleanVal(config.messagingSenderId),
+      appId: cleanVal(config.appId),
+    };
+    const resolvedDbId = resolveFirestoreDatabaseId(cleanProjectId, config.databaseId);
+
+    appInstance = initializeApp(cleanConfig);
+    db = resolvedDbId ? getFirestore(appInstance, resolvedDbId) : getFirestore(appInstance);
     auth = getAuth(appInstance);
-    console.log("[Firebase] Successfully initialized with dynamic runtime config for project:", config.projectId);
+    console.log('[Firebase] Initialized runtime config:', cleanProjectId, 'db:', resolvedDbId || '(default)');
   } catch (err) {
-    console.error("[Firebase] Error re-initializing with dynamic config:", err);
+    console.error('[Firebase] Error re-initializing with dynamic config:', err);
   }
 }
+
 

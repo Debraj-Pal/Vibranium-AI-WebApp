@@ -8,7 +8,7 @@ import { safeApiFetch } from './lib/api';
 async function bootstrap() {
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
 
     const res = await safeApiFetch('/api/firebase-config', { signal: controller.signal });
     clearTimeout(timeoutId);
@@ -29,10 +29,12 @@ async function bootstrap() {
     </StrictMode>,
   );
 
-  // Register PWA Service Worker for offline support & caching
+  // Register PWA Service Worker for offline support & immediate deployment updates
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch((err) => {
+      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((reg) => {
+        reg.update().catch(() => {});
+      }).catch((err) => {
         console.warn('[PWA] ServiceWorker registration failed:', err);
       });
     });

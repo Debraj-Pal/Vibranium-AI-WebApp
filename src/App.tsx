@@ -91,16 +91,12 @@ export default function App() {
           const parsed = JSON.parse(userSaved);
           if (Array.isArray(parsed) && parsed.length > 0) return parsed;
         }
-      }
-      const generalCache = localStorage.getItem('vibranium_cached_conversations');
-      if (generalCache) {
-        const parsed = JSON.parse(generalCache);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-      const guestSaved = localStorage.getItem('vibranium_guest_conversations');
-      if (guestSaved) {
-        const parsed = JSON.parse(guestSaved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } else {
+        const guestSaved = localStorage.getItem('vibranium_guest_conversations');
+        if (guestSaved) {
+          const parsed = JSON.parse(guestSaved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
       }
     } catch (e) {}
     return [];
@@ -109,14 +105,17 @@ export default function App() {
   // Conversations History State
   const [conversations, setConversations] = useState<Conversation[]>(getInitialConversations);
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
+  const [firestoreError, setFirestoreError] = useState<string | null>(null);
 
   // Monitor user login state & live sync plan from user's Firestore document
   useEffect(() => {
     let userDocUnsubscribe: (() => void) | null = null;
+    let previousUid: string | null = localStorage.getItem('vibranium_last_uid');
 
     const authUnsubscribe = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       setAuthLoading(false);
+      setFirestoreError(null);
 
       if (userDocUnsubscribe) {
         userDocUnsubscribe();
@@ -125,16 +124,23 @@ export default function App() {
 
       if (user) {
         setIsAuthOpen(false);
+        if (previousUid && previousUid !== user.uid) {
+          setCurrentChatId(null);
+        }
+        previousUid = user.uid;
         try {
           localStorage.setItem('vibranium_last_uid', user.uid);
           const cached = localStorage.getItem(`vibranium_user_${user.uid}_conversations`);
           if (cached) {
             const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              setConversations(parsed);
-            }
+            setConversations(Array.isArray(parsed) ? parsed : []);
+          } else {
+            // Clear stale conversations from any previous account while Firestore loads
+            setConversations([]);
           }
-        } catch (e) {}
+        } catch (e) {
+          setConversations([]);
+        }
 
         const userRef = doc(db, 'users', user.uid);
         userDocUnsubscribe = onSnapshot(userRef, (docSnap) => {
@@ -159,6 +165,8 @@ export default function App() {
           setUserPlan('free');
         });
       } else {
+        previousUid = null;
+        localStorage.removeItem('vibranium_last_uid');
         const savedLocalPlan = localStorage.getItem('vibranium_user_plan');
         setUserPlan((savedLocalPlan as 'free' | 'pro' | 'max') || 'free');
         setCurrentChatId(null);
@@ -249,54 +257,65 @@ export default function App() {
 
   // Sync / Subscribe to Conversations list
   const loadConversations = () => {
+    const getConvTime = (c: Conversation) => {
+      const t = c.updatedAt || c.createdAt;
+      if (t && typeof (t as any).toMillis === 'function') return (t as any).toMillis();
+      if (t && typeof (t as any).seconds === 'number') return (t as any).seconds * 1000;
+      if (typeof t === 'number') return t;
+      if (typeof t === 'string') {
+        const p = Date.parse(t);
+        if (!isNaN(p)) return p;
+      }
+      return 0;
+    };
+
+    const applyRemoteSnapshot = (uid: string, snapshot: any) => {
+      const list: Conversation[] = [];
+      snapshot.forEach((docSnap: any) => {
+        list.push({ id: docSnap.id, ...docSnap.data() } as Conversation);
+      });
+      list.sort((a, b) => getConvTime(b) - getConvTime(a));
+
+      let finalList = list;
+      const localKey = `vibranium_user_${uid}_conversations`;
+      const local = localStorage.getItem(localKey);
+      if (local) {
+        try {
+          const localList = JSON.parse(local) as Conversation[];
+          const localConvs = localList.filter(c => c.id.startsWith('local_'));
+          finalList = [...localConvs, ...list];
+        } catch (e) {
+          finalList = list;
+        }
+      }
+      setConversations(finalList);
+      setFirestoreError(null);
+      try {
+        localStorage.setItem(localKey, JSON.stringify(finalList));
+      } catch (e) {}
+    };
+
     if (currentUser) {
       try {
         const q = query(
           collection(db, 'users', currentUser.uid, 'conversations')
         );
         const unsubscribe = onSnapshot(q, (snapshot) => {
-          const list: Conversation[] = [];
-          snapshot.forEach((docSnap) => {
-            list.push({ id: docSnap.id, ...docSnap.data() } as Conversation);
-          });
-          
-          // Sort conversations by updatedAt or createdAt descending cleanly
-          const getConvTime = (c: Conversation) => {
-            const t = c.updatedAt || c.createdAt;
-            if (t && typeof (t as any).toMillis === 'function') return (t as any).toMillis();
-            if (t && typeof (t as any).seconds === 'number') return (t as any).seconds * 1000;
-            if (typeof t === 'number') return t;
-            if (typeof t === 'string') {
-              const p = Date.parse(t);
-              if (!isNaN(p)) return p;
-            }
-            return 0;
-          };
-
-          list.sort((a, b) => getConvTime(b) - getConvTime(a));
-          
-          let finalList = list;
-          const localKey = getConversationsKey();
-          const local = localKey ? localStorage.getItem(localKey) : null;
-          if (local) {
-            try {
-              const localList = JSON.parse(local) as Conversation[];
-              const localConvs = localList.filter(c => c.id.startsWith('local_'));
-              finalList = [...localConvs, ...list];
-            } catch (e) {
-              finalList = list;
-            }
-          }
-          setConversations(finalList);
-          try {
-            localStorage.setItem(`vibranium_user_${currentUser.uid}_conversations`, JSON.stringify(finalList));
-            localStorage.setItem('vibranium_cached_conversations', JSON.stringify(finalList));
-          } catch (e) {}
-        }, (err) => {
+          applyRemoteSnapshot(currentUser.uid, snapshot);
+        }, async (err) => {
           console.error("Firestore conversations subscription error:", err);
+          // Attempt one-time getDocs read before falling back to local cache
+          try {
+            const snap = await getDocs(q);
+            applyRemoteSnapshot(currentUser.uid, snap);
+            return;
+          } catch (getDocsErr: any) {
+            const code = getDocsErr?.code || err?.code || '';
+            const msg = getDocsErr?.message || err?.message || 'Unable to sync conversations from Firestore.';
+            setFirestoreError(`Cloud chat sync issue (${code || 'firestore'}): ${msg}`);
+          }
           // Fallback to user-specific local storage
-          const localKey = getConversationsKey();
-          const local = localKey ? localStorage.getItem(localKey) : null;
+          const local = localStorage.getItem(`vibranium_user_${currentUser.uid}_conversations`);
           if (local) {
             try {
               const parsed = JSON.parse(local);
@@ -304,13 +323,15 @@ export default function App() {
             } catch (e) {
               setConversations([]);
             }
+          } else {
+            setConversations([]);
           }
         });
         return unsubscribe;
-      } catch (err) {
+      } catch (err: any) {
         console.error("Firestore query creation failed:", err);
-        const localKey = getConversationsKey();
-        const local = localKey ? localStorage.getItem(localKey) : null;
+        setFirestoreError(`Cloud chat sync failed: ${err?.message || 'Firestore not initialized.'}`);
+        const local = localStorage.getItem(`vibranium_user_${currentUser.uid}_conversations`);
         if (local) {
           try {
             const parsed = JSON.parse(local);
@@ -774,6 +795,18 @@ export default function App() {
 
       {/* Main Workspace Frame */}
       <div className="flex-1 flex flex-col min-w-0 h-full relative">
+        {firestoreError && (
+          <div className="mx-4 mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-300 flex items-center justify-between gap-3 z-40">
+            <span className="truncate">{firestoreError}</span>
+            <button
+              type="button"
+              onClick={() => setFirestoreError(null)}
+              className="shrink-0 font-semibold underline hover:opacity-80 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         
         {/* Floating Sidebar Trigger for Mobile/Tablet */}
         {!isSidebarOpen && (
