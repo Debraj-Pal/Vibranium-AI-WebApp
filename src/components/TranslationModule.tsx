@@ -67,7 +67,14 @@ export default function TranslationModule({ speechRate }: TranslationModuleProps
       });
 
       if (!response.ok) {
-        throw new Error('Translation backend returned an error.');
+        let errMessage = 'Translation backend returned an error.';
+        try {
+          const errData = await response.json();
+          if (errData?.error) errMessage = errData.error;
+        } catch {
+          // keep default message
+        }
+        throw new Error(errMessage);
       }
 
       const data = await response.json();

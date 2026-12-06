@@ -30,6 +30,7 @@ app.use((req, res, next) => {
       req.url.startsWith("/translate") || 
       req.url.startsWith("/generate-video") || 
       req.url.startsWith("/video-status") || 
+      req.url.startsWith("/video-download") ||
       req.url.startsWith("/firebase-config") ||
       req.url.startsWith("/health")
     ) {
@@ -37,6 +38,20 @@ app.use((req, res, next) => {
     }
   }
   next();
+});
+
+// Health Check Endpoint
+app.get("/api/health", (req, res) => {
+  res.json({
+    ok: true,
+    status: "online",
+    environment: process.env.VERCEL ? "vercel" : "node",
+    geminiConfigured: !!(
+      (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY") ||
+      process.env.VITE_GEMINI_API_KEY ||
+      process.env.GOOGLE_API_KEY
+    )
+  });
 });
 
 // Dynamic Firebase Configuration API
@@ -2286,7 +2301,7 @@ Return ONLY a raw JSON object (no markdown, no backticks, pure JSON):
 });
 
 // Ensure any unhandled /api route returns JSON, NEVER HTML (prevents Vite SPA fallback index.html leak)
-app.all("/api/*", (req, res) => {
+app.all(["/api", "/api/*"], (req, res) => {
   res.status(404).json({ error: `API route ${req.method} ${req.url} not found` });
 });
 
@@ -2308,7 +2323,8 @@ if (!process.env.VERCEL) {
       res.sendFile(path.join(distPath, "index.html"));
     });
   } else {
-    import("vite").then(({ createServer }) => {
+    const vitePkg = "vite";
+    import(/* @vite-ignore */ vitePkg).then(({ createServer }) => {
       createServer({
         server: { middlewareMode: true },
         appType: "spa",

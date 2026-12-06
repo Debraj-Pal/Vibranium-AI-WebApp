@@ -15,7 +15,7 @@ async function bootstrap() {
 
     if (res && res.ok) {
       const config = await res.json();
-      if (config && (config.apiKey || config.projectId)) {
+      if (config && config.apiKey) {
         await initFirebaseWithConfig(config);
       }
     }
