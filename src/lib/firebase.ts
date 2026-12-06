@@ -12,11 +12,11 @@ const cleanVal = (val?: string): string => {
 
 const resolveFirestoreDatabaseId = (projectId: string, rawDbId?: string): string | undefined => {
   const cleaned = cleanVal(rawDbId);
-  if (cleaned && cleaned !== '(default)') {
-    return cleaned;
-  }
   if (projectId === AI_STUDIO_DEFAULT_PROJECT) {
-    return AI_STUDIO_DEFAULT_DB;
+    return cleaned && cleaned !== '(default)' ? cleaned : AI_STUDIO_DEFAULT_DB;
+  }
+  if (cleaned && cleaned !== '(default)' && cleaned !== AI_STUDIO_DEFAULT_DB) {
+    return cleaned;
   }
   return undefined;
 };

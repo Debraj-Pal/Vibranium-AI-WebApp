@@ -91,15 +91,18 @@ function resolveFirebaseConfig() {
     cleanEnvVal(process.env.FIREBASE_PROJECT_ID) ||
     cleanEnvVal(fileConfig.projectId) ||
     "vibranium-web-app";
+  const AI_STUDIO_DB = "ai-studio-e02cd6e0-fb0b-404c-a861-2b79907bb840";
   const isDefaultProj = projectId === "stone-ivy-zttsj";
-  const envDbId =
+  const rawEnvDbId =
     cleanEnvVal(process.env.VITE_FIREBASE_DATABASE_ID) ||
     cleanEnvVal(process.env.FIREBASE_DATABASE_ID);
-  const fileDbId = cleanEnvVal(fileConfig.firestoreDatabaseId);
+  const envDbId = !isDefaultProj && rawEnvDbId === AI_STUDIO_DB ? "" : rawEnvDbId;
+  const rawFileDbId = cleanEnvVal(fileConfig.firestoreDatabaseId);
+  const fileDbId = !isDefaultProj && rawFileDbId === AI_STUDIO_DB ? "" : rawFileDbId;
   const databaseId =
     envDbId ||
     fileDbId ||
-    (isDefaultProj ? "ai-studio-e02cd6e0-fb0b-404c-a861-2b79907bb840" : "(default)");
+    (isDefaultProj ? AI_STUDIO_DB : "(default)");
 
   return {
     apiKey: cleanEnvVal(process.env.VITE_FIREBASE_API_KEY) || cleanEnvVal(process.env.FIREBASE_API_KEY) || cleanEnvVal(fileConfig.apiKey),
