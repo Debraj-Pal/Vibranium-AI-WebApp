@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Plus, 
@@ -47,6 +47,230 @@ interface SidebarProps {
   onOpenUpgrade?: () => void;
 }
 
+interface ConversationTitleMarqueeProps {
+  title: string;
+  isActiveInteraction: boolean;
+  isTouchTriggered: boolean;
+  onTouchRevealDone?: () => void;
+}
+
+type MarqueePhase = 'idle' | 'waiting' | 'preparing' | 'scrolling' | 'paused' | 'returning';
+
+function ConversationTitleMarquee({
+  title,
+  isActiveInteraction,
+  isTouchTriggered,
+  onTouchRevealDone,
+}: ConversationTitleMarqueeProps) {
+  const viewportRef = useRef<HTMLSpanElement | null>(null);
+  const textRef = useRef<HTMLSpanElement | null>(null);
+
+  const [phase, setPhase] = useState<MarqueePhase>('idle');
+  const [overflowPx, setOverflowPx] = useState(0);
+  const [durationMs, setDurationMs] = useState(0);
+  const [returnMs, setReturnMs] = useState(350);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  const timerRef = useRef<number | null>(null);
+  const raf1Ref = useRef<number | null>(null);
+  const raf2Ref = useRef<number | null>(null);
+  const phaseRef = useRef<MarqueePhase>('idle');
+  const returnMsRef = useRef<number>(350);
+  const isInteractingRef = useRef(false);
+  const isTouchModeRef = useRef(false);
+
+  phaseRef.current = phase;
+  returnMsRef.current = returnMs;
+  isInteractingRef.current = isActiveInteraction || isTouchTriggered;
+  isTouchModeRef.current = isTouchTriggered && !isActiveInteraction;
+
+  const clearScheduled = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (raf1Ref.current !== null) {
+      window.cancelAnimationFrame(raf1Ref.current);
+      raf1Ref.current = null;
+    }
+    if (raf2Ref.current !== null) {
+      window.cancelAnimationFrame(raf2Ref.current);
+      raf2Ref.current = null;
+    }
+  }, []);
+
+  // Listen to prefers-reduced-motion changes
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setPrefersReducedMotion(mq.matches);
+    const handleChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
+  const measureOverflow = useCallback(() => {
+    const viewport = viewportRef.current;
+    const textEl = textRef.current;
+    if (!viewport || !textEl) return { overflow: 0, scrollDuration: 0, backDuration: 350 };
+
+    const rawOverflow = Math.ceil(textEl.scrollWidth - viewport.clientWidth);
+    if (rawOverflow <= 2) {
+      return { overflow: 0, scrollDuration: 0, backDuration: 300 };
+    }
+
+    // Small 6px breathing margin so the final character sits cleanly inside the clip edge
+    const overflow = rawOverflow + 6;
+    // Comfortable reading speed (~38px/sec), clamped so short overflows aren't abrupt
+    const scrollDuration = Math.min(14000, Math.max(1400, Math.round((overflow / 38) * 1000)));
+    const backDuration = Math.min(650, Math.max(280, Math.round(overflow * 2.5)));
+    return { overflow, scrollDuration, backDuration };
+  }, []);
+
+  const startCycle = useCallback((initialDelayMs: number) => {
+    clearScheduled();
+    if (prefersReducedMotion) {
+      setPhase('idle');
+      return;
+    }
+
+    const initialMeasure = measureOverflow();
+    if (initialMeasure.overflow <= 0) {
+      setPhase('idle');
+      return;
+    }
+
+    setPhase('waiting');
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      if (!isInteractingRef.current || prefersReducedMotion) {
+        setPhase('idle');
+        return;
+      }
+
+      const measured = measureOverflow();
+      if (measured.overflow <= 0) {
+        setPhase('idle');
+        return;
+      }
+
+      setOverflowPx(measured.overflow);
+      setDurationMs(measured.scrollDuration);
+      setReturnMs(measured.backDuration);
+      setPhase('preparing');
+
+      // Two animation frames guarantee the browser commits translate3d(0,0,0) before starting the linear transition
+      raf1Ref.current = window.requestAnimationFrame(() => {
+        raf1Ref.current = null;
+        raf2Ref.current = window.requestAnimationFrame(() => {
+          raf2Ref.current = null;
+          if (!isInteractingRef.current) {
+            setPhase('idle');
+            return;
+          }
+          setPhase('scrolling');
+
+          timerRef.current = window.setTimeout(() => {
+            timerRef.current = null;
+            if (!isInteractingRef.current) return;
+            setPhase('paused');
+
+            // Hold for 1.5s once the full title is revealed
+            timerRef.current = window.setTimeout(() => {
+              timerRef.current = null;
+              setPhase('returning');
+
+              timerRef.current = window.setTimeout(() => {
+                timerRef.current = null;
+                if (isTouchModeRef.current) {
+                  setPhase('idle');
+                  onTouchRevealDone?.();
+                } else if (isInteractingRef.current && !prefersReducedMotion) {
+                  // Subtle breath at rest before repeating while user keeps hovering/focusing
+                  startCycle(900);
+                } else {
+                  setPhase('idle');
+                }
+              }, measured.backDuration + 40);
+            }, 1500);
+          }, measured.scrollDuration);
+        });
+      });
+    }, initialDelayMs);
+  }, [clearScheduled, measureOverflow, onTouchRevealDone, prefersReducedMotion]);
+
+  // React to hover / keyboard focus / touch state changes
+  useEffect(() => {
+    const active = isActiveInteraction || isTouchTriggered;
+
+    if (prefersReducedMotion) {
+      clearScheduled();
+      setPhase('idle');
+      return;
+    }
+
+    if (active) {
+      if (phaseRef.current === 'idle' || phaseRef.current === 'returning') {
+        startCycle(400);
+      }
+    } else {
+      clearScheduled();
+      if (phaseRef.current === 'scrolling' || phaseRef.current === 'paused') {
+        setPhase('returning');
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          setPhase('idle');
+        }, returnMsRef.current + 40);
+      } else {
+        setPhase('idle');
+      }
+    }
+  }, [isActiveInteraction, isTouchTriggered, prefersReducedMotion, clearScheduled, startCycle]);
+
+  // Reset and clean up when conversation title updates or component unmounts
+  useEffect(() => {
+    clearScheduled();
+    setPhase('idle');
+  }, [title, clearScheduled]);
+
+  useEffect(() => {
+    return () => clearScheduled();
+  }, [clearScheduled]);
+
+  const isTranslating =
+    phase === 'preparing' || phase === 'scrolling' || phase === 'paused' || phase === 'returning';
+
+  const translateX =
+    phase === 'scrolling' || phase === 'paused' ? -overflowPx : 0;
+
+  const transitionStyle =
+    phase === 'scrolling'
+      ? `transform ${durationMs}ms linear`
+      : phase === 'returning'
+      ? `transform ${returnMs}ms cubic-bezier(0.22, 1, 0.36, 1)`
+      : 'none';
+
+  return (
+    <span ref={viewportRef} className="relative flex-1 min-w-0 overflow-hidden block">
+      <span
+        ref={textRef}
+        style={
+          isTranslating
+            ? {
+                transform: `translate3d(${translateX}px, 0, 0)`,
+                transition: transitionStyle,
+                willChange: 'transform',
+              }
+            : undefined
+        }
+        className={isTranslating ? 'block whitespace-nowrap w-max' : 'block truncate w-full'}
+      >
+        {title}
+      </span>
+    </span>
+  );
+}
+
 export default function Sidebar({
   isOpen,
   setIsOpen,
@@ -67,6 +291,10 @@ export default function Sidebar({
 }: SidebarProps) {
   const [activeMenu, setActiveMenu] = useState<{ id: string; top: number; left: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [hoveredConvId, setHoveredConvId] = useState<string | null>(null);
+  const [focusedConvId, setFocusedConvId] = useState<string | null>(null);
+  const [touchRevealConvId, setTouchRevealConvId] = useState<string | null>(null);
+  const lastTouchTimestampRef = useRef<number>(0);
 
   useEffect(() => {
     const handleDismiss = () => {
@@ -79,6 +307,15 @@ export default function Sidebar({
       window.removeEventListener('scroll', handleDismiss, true);
     };
   }, [activeMenu]);
+
+  // Clear active title marquee states when sidebar collapses or conversations list updates
+  useEffect(() => {
+    if (!isOpen) {
+      setHoveredConvId(null);
+      setFocusedConvId(null);
+      setTouchRevealConvId(null);
+    }
+  }, [isOpen]);
 
   // Filter conversations by title or content snippet
   const filteredConversations = conversations.filter((conv) => {
@@ -271,24 +508,66 @@ export default function Sidebar({
                 .sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0))
                 .map((conv) => {
                 const isMenuOpen = activeMenu?.id === conv.id;
+                const cleanTitle = stripMarkdown(conv.title || 'Untitled Conversation');
                 return (
                   <div
                     key={conv.id}
                     id={`chat-history-item-${conv.id}`}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onSelectChat(conv.id)}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-md text-xs text-left transition-colors relative group cursor-pointer ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectChat(conv.id);
+                      }
+                    }}
+                    onMouseEnter={() => {
+                      // Ignore synthetic mouseenter emulated immediately after a touch tap
+                      if (Date.now() - lastTouchTimestampRef.current < 600) return;
+                      setHoveredConvId(conv.id);
+                    }}
+                    onMouseLeave={() => {
+                      setHoveredConvId((prev) => (prev === conv.id ? null : prev));
+                    }}
+                    onFocus={(e) => {
+                      try {
+                        if (e.currentTarget.matches(':focus-visible')) {
+                          setFocusedConvId(conv.id);
+                        }
+                      } catch {
+                        // Fallback if :focus-visible selector unsupported
+                      }
+                    }}
+                    onBlur={() => {
+                      setFocusedConvId((prev) => (prev === conv.id ? null : prev));
+                    }}
+                    onTouchStart={(e) => {
+                      if ((e.target as HTMLElement)?.closest('button')) return;
+                      lastTouchTimestampRef.current = Date.now();
+                      setHoveredConvId(null);
+                      setTouchRevealConvId(conv.id);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-md text-xs text-left transition-colors relative group cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-indigo-500 ${
                       currentChatId === conv.id 
                         ? 'sidebar-nav-active bg-slate-200 text-slate-900 font-bold dark:bg-zinc-800 dark:text-white' 
                         : 'hover:bg-slate-100 text-slate-700 hover:text-slate-950 dark:hover:bg-zinc-800/50 dark:text-zinc-400 dark:hover:text-white'
                     } ${!isOpen && 'justify-center'} ${isMenuOpen ? 'z-30' : 'z-0'}`}
-                    title={conv.title}
+                    title={cleanTitle}
                   >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1 pr-2.5">
                         <MessageSquare className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                         {isOpen && (
-                          <span className="truncate flex-1 flex items-center gap-1.5">
+                          <span className="flex-1 min-w-0 flex items-center gap-1.5">
                             {conv.isPinned && <Pin className="h-3 w-3 text-indigo-400 shrink-0" />}
-                            <span className="truncate">{stripMarkdown(conv.title || 'Untitled Conversation')}</span>
+                            <ConversationTitleMarquee
+                              title={cleanTitle}
+                              isActiveInteraction={hoveredConvId === conv.id || focusedConvId === conv.id}
+                              isTouchTriggered={touchRevealConvId === conv.id}
+                              onTouchRevealDone={() =>
+                                setTouchRevealConvId((prev) => (prev === conv.id ? null : prev))
+                              }
+                            />
                           </span>
                         )}
                       </div>
