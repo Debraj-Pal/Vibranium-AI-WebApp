@@ -4,16 +4,12 @@
       <stop offset="0%" stop-color="#6366f1" />
       <stop offset="100%" stop-color="#9333ea" />
     </linearGradient>
-    <filter id="atomGlow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="8" result="blur" />
-      <feComposite in="SourceGraphic" in2="blur" operator="over" />
-    </filter>
   </defs>
   <!-- Official Vibranium AI Rounded Square Background -->
   <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#vibraniumGrad)" />
   
   <!-- Official Vibranium Atom Icon (Exact Lucide Atom Geometry) -->
-  <g transform="translate(88, 88) scale(14)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" filter="url(#atomGlow)">
+  <g transform="translate(88, 88) scale(14)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="1.2" fill="#ffffff" />
     <path d="M20.2 20.2c2.04-2.03.02-7.36-4.5-11.9-4.54-4.52-9.87-6.54-11.9-4.5-2.04 2.03-.02 7.36 4.5 11.9 4.54 4.52 9.87 6.54 11.9 4.5Z" />
     <path d="M15.7 15.7c4.52-4.54 6.54-9.87 4.5-11.9-2.03-2.04-7.36-.02-11.9 4.5-4.52 4.54-6.54 9.87-4.5 11.9 2.03 2.04 7.36.02 11.9-4.5Z" />
