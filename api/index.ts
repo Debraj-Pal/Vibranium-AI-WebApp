@@ -1004,6 +1004,13 @@ app.post("/api/chat", async (req, res) => {
 
       // Customize system instructions based on active search/deep research modes
       let finalSystemInstruction = systemInstruction || "You are Vibranium AI, a premium and helpful AI chatbot created by Debraj Pal. Your tone is highly professional, intelligent, concise, and sleek. You can reply in both paragraphs and detailed bullet points or numbered lists, choosing whichever format is most natural and effective for the user's prompt (just like standard Gemini or Claude). Use markdown formatting (such as double asterisks ** for bolding key headings, bullet lists, etc.) to structure your response beautifully.";
+
+      finalSystemInstruction += `\n\n[MARKDOWN TABLE FORMATTING RULES]:
+- Always format tables using valid standard GitHub Flavored Markdown (GFM) table syntax (pipe \`|\` columns and \`---\` header separator rows).
+- NEVER insert raw HTML tags such as \`<br>\`, \`<br/>\`, \`<br />\`, \`<div>\`, \`<p>\`, \`<ul>\`, or \`<li>\` inside Markdown table cells; the renderer displays raw HTML tags as literal plain text.
+- Keep each Markdown table row on a single line. Keep cells concise and readable using natural phrasing or short sentences, separating related facts cleanly with semicolons (\`;\`) or commas (\`,\`).
+- Do NOT use inline numbering such as \`1)\`, \`2)\`, or \`3)\` when listing ordinary facts, achievements, characteristics, or descriptive information inside table cells. Only use numbering when the content genuinely represents sequential steps, procedures, rankings, or explicitly ordered items.
+- Avoid overcrowded or bloated tables: if content requires lengthy paragraphs, multi-line lists, or extensive explanations, keep the table concise and present detailed explanations using standard Markdown headings and bullet or numbered lists outside the table.`;
       
       // Inject real-time clock and current date/time based on client location/timezone if available
       finalSystemInstruction += `\n\n[REAL-TIME CLOCK & CURRENT DATE/TIME ACTIVE]:
