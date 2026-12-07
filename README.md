@@ -56,10 +56,10 @@ Discover the sleek, futuristic aesthetics of **Vibranium AI**, designed with obs
 | <img src="./docs/screenshots/chat_screen.png" alt="Vibranium AI Chat" width="460"/> | <img src="./docs/screenshots/translator_screen.png" alt="Live Translator" width="460"/> |
 | *Intelligent conversational interface with dynamic model switching & prompt shortcuts* | *Instant real-time voice & text translation with auto language detection* |
 
-| 📰 **Vibranium Bulletin (Live News)** | 🎬 **Veo Video Lab & Studio** |
-| :---: | :---: |
-| <img src="./docs/screenshots/bulletin_screen.png" alt="Vibranium Bulletin" width="460"/> | <img src="./docs/screenshots/veo_lab_screen.png" alt="Veo Video Lab" width="460"/> |
-| *Real-time curated news intelligence, categories & summaries* | *High-fidelity generative video production and creative media studio* |
+| 📰 **Vibranium Bulletin (Live News)** |
+| :---: |
+| <img src="./docs/screenshots/bulletin_screen.png" alt="Vibranium Bulletin" width="460"/> |
+| *Real-time curated news intelligence, categories & summaries* |
 
 ---
 
@@ -81,10 +81,6 @@ Vibranium AI is built from the ground up to deliver a lightning-fast, secure, an
 - **Live News Radar**: Curated global news cards spanning Tech, AI, Science, Business, and World events (filtered for fresh, recent coverage).
 - **AI Summary Insights**: Digest complex articles into key takeaways in seconds.
 
-### 🎬 Veo Video Lab & Creative Studio
-- **Generative AI Video**: Transform text prompts and reference images into cinematic video clips powered by Veo.
-- **Aspect Ratio & Style Controls**: Fine-tune aspect ratios (16:9, 9:16, 1:1), camera motion, and cinematic styles.
-
 ### 🎙️ Voice Interaction & Audio Visualization
 - **Speech-to-Text Dictation**: Talk naturally to Vibranium AI with real-time waveform visualization.
 - **Expressive Text-to-Speech (TTS)**: Listen to crisp, natural audio responses with customizable playback speed and voices.
@@ -104,7 +100,7 @@ Vibranium AI is built from the ground up to deliver a lightning-fast, secure, an
 
 - **Frontend Core**: [React 19](https://react.dev/), [TypeScript](https://www.typescriptlang.org/), [Vite](https://vitejs.dev/)
 - **Styling & Design System**: [Tailwind CSS v4](https://tailwindcss.com/), [Lucide React Icons](https://lucide.dev/), Glassmorphism UI
-- **AI & Reasoning Engines**: [@google/genai SDK](https://www.npmjs.com/package/@google/genai) (Gemini Multimodal, Imagen, Veo, Search Grounding)
+- **AI & Reasoning Engines**: [@google/genai SDK](https://www.npmjs.com/package/@google/genai) (Gemini Multimodal, Imagen, Search Grounding)
 - **Database & Authentication**: [Firebase v12](https://firebase.google.com/) (Firestore Real-time DB, Firebase Auth)
 - **PWA Architecture**: Web App Manifest, Service Worker (`sw.js`), Offline Fallbacks, Standalone Window Mode
 - **Backend & Deployment**: [Node.js 22+](https://nodejs.org/), [Express](https://expressjs.com/), [Vercel](https://vercel.com/)

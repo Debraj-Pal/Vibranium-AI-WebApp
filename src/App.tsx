@@ -31,7 +31,6 @@ import {
   SearchPage,
   TranslatorPage,
   ExtraToolsPage,
-  VideoLabPage,
   SettingsPage
 } from './pages';
 
@@ -937,13 +936,6 @@ export default function App() {
         {(activeModule === 'camera' || activeModule === 'screenshot' || activeModule === 'alarms' || activeModule === 'news') && (
           <ExtraToolsPage
             toolType={activeModule as any}
-            currentUser={currentUser}
-          />
-        )}
-
-        {/* Veo Video Lab */}
-        {activeModule === 'video' && (
-          <VideoLabPage
             currentUser={currentUser}
           />
         )}

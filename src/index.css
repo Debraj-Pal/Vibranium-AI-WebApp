@@ -272,14 +272,13 @@ body.light-theme,
   border-color: #cbd5e1 !important;
 }
 
-/* Selected/Active Sidebar navigation in Light Mode (AI Assistant, Live Translator, Vibranium Bulletin, Veo Video Lab, Search chats) */
+/* Selected/Active Sidebar navigation in Light Mode (AI Assistant, Live Translator, Vibranium Bulletin, Search chats) */
 .light-theme .sidebar-nav-active,
 .light-theme .sidebar-nav-active span,
 .light-theme .sidebar-nav-active p,
 .light-theme #module-chat-btn.sidebar-nav-active span,
 .light-theme #module-translate-btn.sidebar-nav-active span,
 .light-theme #module-news-btn.sidebar-nav-active span,
-.light-theme #module-video-btn.sidebar-nav-active span,
 .light-theme #sidebar-search-chats-btn.sidebar-nav-active span {
   color: #0f172a !important;
   background-color: #e2e8f0 !important;

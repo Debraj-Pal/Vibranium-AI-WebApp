@@ -20,7 +20,6 @@ import {
   X,
   Zap,
   ArrowUpRight,
-  Film,
   Share2,
   Pin,
   PinOff,
@@ -478,20 +477,6 @@ export default function Sidebar({
             >
               <Newspaper className="h-4.5 w-4.5 shrink-0 text-indigo-500 dark:text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
               {isOpen && <span className={activeModule === 'news' ? 'text-slate-950 font-bold dark:text-white' : ''}>Vibranium Bulletin</span>}
-            </button>
-
-            <button
-              id="module-video-btn"
-              onClick={() => setActiveModule('video')}
-              className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-all ${
-                activeModule === 'video' 
-                  ? 'sidebar-nav-active bg-slate-200 text-slate-900 font-bold border-l-2 border-indigo-600 dark:bg-zinc-800 dark:text-white dark:border-indigo-500' 
-                  : 'hover:bg-slate-100 text-slate-700 hover:text-slate-950 dark:hover:bg-zinc-800/50 dark:text-zinc-400 dark:hover:text-white'
-              } ${!isOpen && 'justify-center'}`}
-              title="Veo Video Laboratory"
-            >
-              <Film className="h-4.5 w-4.5 shrink-0 text-indigo-500 dark:text-indigo-400 drop-shadow-[0_0_6px_rgba(99,102,241,0.8)]" />
-              {isOpen && <span className={activeModule === 'video' ? 'text-slate-950 font-bold dark:text-white' : ''}>Veo Video Lab</span>}
             </button>
           </div>
         </div>

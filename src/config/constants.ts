@@ -20,9 +20,6 @@ export const APP_CONFIG = {
   apiEndpoints: {
     chat: '/api/chat',
     models: '/api/models',
-    generateVideo: '/api/generate-video',
-    videoStatus: '/api/video-status',
-    downloadVideo: '/api/download-video',
     translate: '/api/translate',
     synthesize: '/api/synthesize',
     bulletin: '/api/bulletin',
@@ -30,6 +27,6 @@ export const APP_CONFIG = {
   plans: {
     free: { name: 'Free', limit: 'Standard speed & models' },
     pro: { name: 'Pro', limit: 'Faster response, Thinking Mode, Deep Research' },
-    max: { name: 'Max', limit: 'Unlimited high-compute access & Veo 3.1 Video Lab' },
+    max: { name: 'Max', limit: 'Unlimited high-compute access & flagship reasoning models' },
   }
 };
