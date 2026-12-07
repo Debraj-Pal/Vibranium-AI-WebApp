@@ -37,15 +37,57 @@ import {
 
 const DEFAULT_SETTINGS: UserSettings = DEFAULT_USER_SETTINGS;
 
+type UserPlan = 'free' | 'pro' | 'max';
+
+const isValidUserPlan = (val: unknown): val is UserPlan =>
+  val === 'free' || val === 'pro' || val === 'max';
+
+const getCachedUserPlan = (uid?: string | null): UserPlan | null => {
+  try {
+    if (uid) {
+      const uidPlan = localStorage.getItem(`vibranium_user_${uid}_plan`);
+      if (isValidUserPlan(uidPlan)) return uidPlan;
+    }
+    const lastUid = localStorage.getItem('vibranium_last_uid');
+    if (!uid || uid === lastUid) {
+      const legacyPlan = localStorage.getItem('vibranium_user_plan');
+      if (isValidUserPlan(legacyPlan)) return legacyPlan;
+    }
+  } catch (e) {}
+  return null;
+};
+
+const cacheUserPlan = (plan: UserPlan, uid?: string | null) => {
+  try {
+    if (uid) {
+      localStorage.setItem(`vibranium_user_${uid}_plan`, plan);
+    }
+    localStorage.setItem('vibranium_user_plan', plan);
+  } catch (e) {}
+};
+
 export default function App() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [planLoading, setPlanLoading] = useState<boolean>(() => {
+    try {
+      const lastUid = localStorage.getItem('vibranium_last_uid');
+      return !getCachedUserPlan(lastUid);
+    } catch (e) {
+      return true;
+    }
+  });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [activeModule, setActiveModule] = useState<string>('chat');
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
-  const [userPlan, setUserPlan] = useState<'free' | 'pro' | 'max'>(() => {
-    return (localStorage.getItem('vibranium_user_plan') as 'free' | 'pro' | 'max') || 'free';
+  const [userPlan, setUserPlan] = useState<UserPlan>(() => {
+    try {
+      const lastUid = localStorage.getItem('vibranium_last_uid');
+      return getCachedUserPlan(lastUid) || 'free';
+    } catch (e) {
+      return 'free';
+    }
   });
   const [chatToDelete, setChatToDelete] = useState<{ id: string; title: string } | null>(null);
   const [chatToShare, setChatToShare] = useState<{ id: string; title: string } | null>(null);
@@ -53,9 +95,9 @@ export default function App() {
   const [chatToRename, setChatToRename] = useState<{ id: string; title: string } | null>(null);
   const [renameInput, setRenameInput] = useState('');
 
-  const handleUpgradePlan = async (plan: 'free' | 'pro' | 'max') => {
+  const handleUpgradePlan = async (plan: UserPlan) => {
     setUserPlan(plan);
-    localStorage.setItem('vibranium_user_plan', plan);
+    cacheUserPlan(plan, currentUser?.uid);
     if (currentUser) {
       try {
         await setDoc(doc(db, 'users', currentUser.uid), {
@@ -110,12 +152,21 @@ export default function App() {
   // Monitor user login state & live sync plan from user's Firestore document
   useEffect(() => {
     let userDocUnsubscribe: (() => void) | null = null;
+    let planWaitTimer: ReturnType<typeof setTimeout> | null = null;
     let previousUid: string | null = localStorage.getItem('vibranium_last_uid');
+
+    const clearPlanWaitTimer = () => {
+      if (planWaitTimer) {
+        clearTimeout(planWaitTimer);
+        planWaitTimer = null;
+      }
+    };
 
     const authUnsubscribe = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       setAuthLoading(false);
       setFirestoreError(null);
+      clearPlanWaitTimer();
 
       if (userDocUnsubscribe) {
         userDocUnsubscribe();
@@ -142,17 +193,28 @@ export default function App() {
           setConversations([]);
         }
 
+        const cachedPlan = getCachedUserPlan(user.uid);
+        if (cachedPlan) {
+          setUserPlan(cachedPlan);
+          setPlanLoading(false);
+        } else {
+          setPlanLoading(true);
+          planWaitTimer = setTimeout(() => {
+            setPlanLoading(false);
+          }, 2500);
+        }
+
         const userRef = doc(db, 'users', user.uid);
         userDocUnsubscribe = onSnapshot(userRef, (docSnap) => {
+          clearPlanWaitTimer();
           if (docSnap.exists()) {
             const data = docSnap.data();
-            if (data.plan && ['free', 'pro', 'max'].includes(data.plan)) {
-              setUserPlan(data.plan as 'free' | 'pro' | 'max');
-            } else {
-              setUserPlan('free');
-            }
+            const resolvedPlan: UserPlan = isValidUserPlan(data?.plan) ? data.plan : 'free';
+            setUserPlan(resolvedPlan);
+            cacheUserPlan(resolvedPlan, user.uid);
           } else {
             setUserPlan('free');
+            cacheUserPlan('free', user.uid);
             setDoc(userRef, {
               email: user.email || '',
               plan: 'free',
@@ -160,15 +222,25 @@ export default function App() {
               updatedAt: serverTimestamp()
             }, { merge: true }).catch(e => console.error("Error initializing user doc:", e));
           }
+          setPlanLoading(false);
         }, (err) => {
+          clearPlanWaitTimer();
           console.error("Firestore user plan subscription error:", err);
-          setUserPlan('free');
+          setUserPlan(getCachedUserPlan(user.uid) || 'free');
+          setPlanLoading(false);
         });
       } else {
+        const hadSignedInUser = Boolean(previousUid);
         previousUid = null;
         localStorage.removeItem('vibranium_last_uid');
-        const savedLocalPlan = localStorage.getItem('vibranium_user_plan');
-        setUserPlan((savedLocalPlan as 'free' | 'pro' | 'max') || 'free');
+        if (hadSignedInUser) {
+          localStorage.removeItem('vibranium_user_plan');
+          setUserPlan('free');
+        } else {
+          const savedLocalPlan = getCachedUserPlan(null);
+          setUserPlan(savedLocalPlan || 'free');
+        }
+        setPlanLoading(false);
         setCurrentChatId(null);
         
         try {
@@ -190,6 +262,7 @@ export default function App() {
     });
 
     return () => {
+      clearPlanWaitTimer();
       authUnsubscribe();
       if (userDocUnsubscribe) userDocUnsubscribe();
     };
@@ -667,12 +740,12 @@ export default function App() {
     setTimeout(() => setShareCopied(false), 2500);
   };
 
-  // Hide native Splash Screen once initial auth loading completes
+  // Hide native Splash Screen once initial auth and plan loading complete
   useEffect(() => {
-    if (!authLoading) {
+    if (!authLoading && !planLoading) {
       SplashScreenService.hide(300);
     }
-  }, [authLoading]);
+  }, [authLoading, planLoading]);
 
   // Sync Theme attribute & Native Status / Navigation Bar styling
   useEffect(() => {
@@ -749,7 +822,7 @@ export default function App() {
     return settings.theme === 'amoled' ? 'bg-[#000000] text-gray-200' : 'bg-[#0a0a0a] text-gray-200';
   };
 
-  if (authLoading) {
+  if (authLoading || planLoading) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-[#0a0a0a] text-indigo-400">
         <div className="flex flex-col items-center gap-3">

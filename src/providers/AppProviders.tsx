@@ -43,17 +43,29 @@ export function AppProviders({ children }: AppProvidersProps) {
       }
 
       if (user) {
+        try {
+          const cached = localStorage.getItem(`vibranium_user_${user.uid}_plan`);
+          if (cached === 'free' || cached === 'pro' || cached === 'max') {
+            setUserPlan(cached);
+          }
+        } catch (e) {}
+
         const userRef = doc(db, 'users', user.uid);
         userDocUnsubscribe = onSnapshot(userRef, (docSnap) => {
           if (docSnap.exists()) {
             const data = docSnap.data();
-            if (data.plan && ['free', 'pro', 'max'].includes(data.plan)) {
-              setUserPlan(data.plan as 'free' | 'pro' | 'max');
-            } else {
-              setUserPlan('free');
-            }
+            const resolvedPlan = (data.plan && ['free', 'pro', 'max'].includes(data.plan)) ? data.plan : 'free';
+            setUserPlan(resolvedPlan as 'free' | 'pro' | 'max');
+            try {
+              localStorage.setItem(`vibranium_user_${user.uid}_plan`, resolvedPlan);
+              localStorage.setItem('vibranium_user_plan', resolvedPlan);
+            } catch (e) {}
           } else {
             setUserPlan('free');
+            try {
+              localStorage.setItem(`vibranium_user_${user.uid}_plan`, 'free');
+              localStorage.setItem('vibranium_user_plan', 'free');
+            } catch (e) {}
             setDoc(userRef, {
               email: user.email || '',
               plan: 'free',
@@ -63,6 +75,13 @@ export function AppProviders({ children }: AppProvidersProps) {
           }
         }, (err) => {
           console.error("Firestore user plan subscription error:", err);
+          try {
+            const cached = localStorage.getItem(`vibranium_user_${user.uid}_plan`);
+            if (cached === 'free' || cached === 'pro' || cached === 'max') {
+              setUserPlan(cached);
+              return;
+            }
+          } catch (e) {}
           setUserPlan('free');
         });
       } else {

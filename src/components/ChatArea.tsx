@@ -103,10 +103,7 @@ If you have specific code snippet requirements, please specify the language or f
 
 const TOP_AI_MODELS = [
   { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', isFree: true, tag: 'Free' },
-  { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', isFree: true, tag: 'Free' },
-  { id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash', isFree: true, tag: 'Free' },
   { id: 'gemini-3-5-flash-lite', name: 'Gemini 3.5 Flash Lite', isFree: true, tag: 'Free' },
-  { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', isFree: true, tag: 'Free' },
   { id: 'gemini-3.1-pro-preview', name: 'Gemini 3.1 Pro (Vision)', isFree: false, tag: 'Pro' },
   { id: 'sonar-2', name: 'Sonar 2', isFree: false, tag: 'Pro' },
   { id: 'gpt-5-6-terra', name: 'GPT-5.6 Terra', isFree: false, tag: 'Pro' },
@@ -145,7 +142,7 @@ export default function ChatArea({
   const [error, setError] = useState('');
 
   // Model selection states
-  const [selectedModelId, setSelectedModelId] = useState('gemini-3.5-flash');
+  const [selectedModelId, setSelectedModelId] = useState('gemini-4-hydrogen');
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
   const [showProPopover, setShowProPopover] = useState(false);
@@ -171,7 +168,7 @@ export default function ChatArea({
     if (selectedModelObj && !selectedModelObj.isFree) {
       const isLocked = (userPlan === 'free') || (userPlan === 'pro' && selectedModelObj.tag === 'Max');
       if (isLocked) {
-        setSelectedModelId('gemini-3.5-flash');
+        setSelectedModelId('gemini-4-hydrogen');
       }
     }
   }, [userPlan, selectedModelId]);
@@ -879,7 +876,7 @@ export default function ChatArea({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          modelId: 'gemini-2.5-flash',
+          modelId: 'gemini-3.5-flash-lite',
           messages: [
             {
               role: 'user',
@@ -1471,7 +1468,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
         }
 
         const responseText = data?.content || 'An error occurred during response formulation.';
-        resolvedModelUsed = data?.modelUsed || 'gemini-3.5-flash';
+        resolvedModelUsed = data?.modelUsed || 'gemini-4-hydrogen';
 
         // Display assistant reply immediately without waiting for Firestore write
         const assistantClientMsgId = `cmsg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -1480,7 +1477,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
           clientMsgId: assistantClientMsgId,
           role: 'assistant',
           content: responseText,
-          modelUsed: resolvedModelUsed || 'gemini-3.5-flash',
+          modelUsed: resolvedModelUsed || 'gemini-4-hydrogen',
           sources: data?.sources || [],
           isImage: data?.isImage,
           imageUrl: data?.imageUrl,
@@ -1502,7 +1499,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
               effectiveChatId,
               'assistant',
               responseText,
-              resolvedModelUsed || 'gemini-3.5-flash',
+              resolvedModelUsed || 'gemini-4-hydrogen',
               data?.sources || [],
               undefined,
               data?.isImage,

@@ -269,18 +269,12 @@ function getGeminiModelTimeoutMs(
   if (normalized === 'gemini-4-hydrogen') {
     return parseTimeoutEnvMs(process.env.GEMINI_4_TIMEOUT_MS, GEMINI_DEFAULT_REQUEST_TIMEOUT_MS, 3000, 25000);
   }
-  if (normalized === 'gemini-3.8-flash') {
-    return parseTimeoutEnvMs(process.env.GEMINI_3_8_TIMEOUT_MS, 7000, 3000, 20000);
-  }
   if (normalized === 'gemini-3.1-pro-preview') {
     const base = (options?.isThinking || options?.deepResearchEnabled || options?.hasAttachedImage) ? 18000 : 15000;
     return parseTimeoutEnvMs(process.env.GEMINI_PRO_TIMEOUT_MS, base, 5000, 28000);
   }
-  if (normalized === 'gemini-3.5-flash' || normalized === 'gemini-3.5-flash-lite') {
+  if (normalized === 'gemini-3.5-flash-lite') {
     return options?.deepResearchEnabled ? Math.max(GEMINI_DEFAULT_REQUEST_TIMEOUT_MS, 14000) : GEMINI_DEFAULT_REQUEST_TIMEOUT_MS;
-  }
-  if (normalized === 'gemini-2.5-flash' || normalized === 'gemini-2.5-flash-lite' || normalized === 'gemini-2.0-flash') {
-    return Math.max(GEMINI_DEFAULT_REQUEST_TIMEOUT_MS, 14000);
   }
   return GEMINI_DEFAULT_REQUEST_TIMEOUT_MS;
 }
@@ -1437,13 +1431,11 @@ When the user asks about weather, climate, temperature, or location, proactively
       const requestedModelId = typeof modelId === 'string' && modelId.trim() ? modelId.trim() : null;
       const normalizedModelId = requestedModelId ? requestedModelId.toLowerCase() : '';
 
-      let activeModel = "gemini-3.5-flash";
+      let activeModel = "gemini-4-hydrogen";
       if (mapsGroundingEnabled) {
-        activeModel = "gemini-3.5-flash";
-      } else if (normalizedModelId === 'gemini-4-hydrogen' || normalizedModelId === 'gemini-4-flash' || normalizedModelId === 'gemini-4') {
         activeModel = "gemini-4-hydrogen";
-      } else if (normalizedModelId === 'gemini-3.8-flash' || normalizedModelId === 'gemini-3-8-flash') {
-        activeModel = "gemini-3.8-flash";
+      } else if (normalizedModelId === 'gemini-4-hydrogen' || normalizedModelId === 'gemini-4-flash' || normalizedModelId === 'gemini-4' || normalizedModelId === 'gemini-flash') {
+        activeModel = "gemini-4-hydrogen";
       } else if (
         hasAttachedImage ||
         normalizedModelId === 'gemini-3.1-pro-preview' ||
@@ -1454,12 +1446,8 @@ When the user asks about weather, climate, temperature, or location, proactively
         normalizedModelId === 'nemotron-3-ultra'
       ) {
         activeModel = "gemini-3.1-pro-preview";
-      } else if (normalizedModelId === 'gemini-3.5-flash' || normalizedModelId === 'gemini-3-5-flash') {
-        activeModel = "gemini-3.5-flash";
       } else if (normalizedModelId === 'gemini-3-5-flash-lite' || normalizedModelId === 'gemini-3.5-flash-lite') {
         activeModel = "gemini-3.5-flash-lite";
-      } else if (normalizedModelId === 'gemini-2.5-flash' || normalizedModelId === 'gemini-2-5-flash' || normalizedModelId === 'gemini-flash') {
-        activeModel = "gemini-2.5-flash";
       }
 
       if (requestedModelId && !normalizedModelId.startsWith('gemini-')) {
@@ -1486,10 +1474,10 @@ When the user asks about weather, climate, temperature, or location, proactively
         : (isThinking 
             ? "gemini-3.1-pro-preview (Thinking Mode)" 
             : (mapsGroundingEnabled
-                ? "gemini-3.5-flash (Maps Grounding)"
+                ? "gemini-4-hydrogen (Maps Grounding)"
                 : (deepResearchEnabled 
-                    ? "gemini-3.5-flash (Deep Research)" 
-                    : (webSearchEnabled ? "gemini-3.5-flash (Web Grounded)" : activeModel)))));
+                    ? "gemini-4-hydrogen (Deep Research)" 
+                    : (webSearchEnabled ? "gemini-4-hydrogen (Web Grounded)" : activeModel)))));
       if (hasAttachedImage && !usedModelLabel.includes("gemini-3.1-pro-preview")) {
         usedModelLabel = `${usedModelLabel} [gemini-3.1-pro-preview Vision]`;
       }
@@ -1500,11 +1488,11 @@ When the user asks about weather, climate, temperature, or location, proactively
         hasAttachedImage,
       });
       const budgetBeforePrimary = Math.max(0, geminiDeadlineMs - Date.now());
-      // Reserve at least 22s for multi-step fallback if primary is not already the final fallback model
+      // Reserve at least 14s for fallback if primary is not already gemini-3.5-flash-lite
       const primaryTimeoutMs =
-        activeModel === 'gemini-2.5-flash'
+        activeModel === 'gemini-3.5-flash-lite'
           ? Math.max(4000, budgetBeforePrimary)
-          : Math.min(basePrimaryTimeoutMs, Math.max(5000, budgetBeforePrimary - 22000));
+          : Math.min(basePrimaryTimeoutMs, Math.max(5000, budgetBeforePrimary - 14000));
       preprocessMs += performance.now() - preGeminiCfgStart;
 
       console.log(
@@ -1604,178 +1592,114 @@ When the user asks about weather, climate, temperature, or location, proactively
           `[Gemini Failover] selectedModelId=${requestedModelId || '(default)'} failedModel=${activeModel} reason="${failoverReason}" details="${cleanPrimaryErr}" budgetRemainingMs=${Math.max(0, geminiDeadlineMs - Date.now())}`
         );
 
-        // Intermediate failover: try gemini-3.5-flash first if primary wasn't already 3.5 or 2.5
-        let fallbackSucceeded = false;
-        const budgetBeforeMid = geminiDeadlineMs - Date.now();
-        if (activeModel !== "gemini-3.5-flash" && activeModel !== "gemini-2.5-flash" && budgetBeforeMid > 15000) {
-          const midPerfStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
-          const midCallStart = performance.now();
-          try {
-            const midTimeoutMs = Math.min(
-              getGeminiModelTimeoutMs("gemini-3.5-flash", { deepResearchEnabled }),
-              Math.max(5000, budgetBeforeMid - 12000)
-            );
-            usedModelLabel = `${requestedModelId || activeModel} (${failoverReason} -> gemini-3.5-flash)`;
-            console.log(
-              `[Gemini Fallback] selectedModelId=${requestedModelId || '(default)'} step=intermediate fallbackModel=gemini-3.5-flash timeoutMs=${midTimeoutMs} reason="${failoverReason}"`
-            );
-            response = await generateContentWithRetry(ai, {
-              model: "gemini-3.5-flash",
-              contents,
-              config
-            }, {
-              retries: isTimeout ? 0 : 1,
-              delay: 300,
-              timeoutMs: midTimeoutMs,
-              deadlineMs: geminiDeadlineMs,
-              perfStats: midPerfStats,
-            });
-            if (!response?.text || !String(response.text).trim()) {
-              throw new Error("Empty response returned by gemini-3.5-flash");
-            }
-            const midMs = roundPerfMs(performance.now() - midCallStart);
-            externalApiTotalMs += midMs;
-            retryCount += midPerfStats.retryCount;
-            retryDurationMs += midPerfStats.retryDurationMs;
-            fallbackTimings.push({
-              step: 'gemini_intermediate_fallback',
-              model: 'gemini-3.5-flash',
-              durationMs: midMs,
-              retries: midPerfStats.retryCount,
-              retryDurationMs: midPerfStats.retryDurationMs,
-              outcome: 'ok',
-            });
-            resolvedActualModel = "gemini-3.5-flash";
-            fallbackSucceeded = true;
-          } catch (midErr: any) {
-            const midMs = roundPerfMs(performance.now() - midCallStart);
-            externalApiTotalMs += midMs;
-            retryCount += midPerfStats.retryCount;
-            retryDurationMs += midPerfStats.retryDurationMs;
-            fallbackTimings.push({
-              step: 'gemini_intermediate_fallback',
-              model: 'gemini-3.5-flash',
-              durationMs: midMs,
-              retries: midPerfStats.retryCount,
-              retryDurationMs: midPerfStats.retryDurationMs,
-              outcome: 'error',
-            });
-            console.warn(
-              `[Gemini Fallback Failed] step=intermediate fallbackModel=gemini-3.5-flash reason="${isGeminiTimeoutError(midErr) ? 'Timeout' : 'Error'}" details="${sanitizeErrorForLog(midErr)}" budgetRemainingMs=${Math.max(0, geminiDeadlineMs - Date.now())}`
-            );
+        // Direct failover to gemini-3.5-flash-lite (strip thinkingConfig for clean, fast recovery)
+        const fallbackConfig = { ...config };
+        delete fallbackConfig.thinkingConfig;
+        const hasToolsInFallback = Array.isArray(fallbackConfig.tools) && fallbackConfig.tools.length > 0;
+        const budgetBeforeFb1 = Math.max(0, geminiDeadlineMs - Date.now());
+        const fb1TimeoutMs = hasToolsInFallback
+          ? Math.min(getGeminiModelTimeoutMs("gemini-3.5-flash-lite"), Math.max(5000, budgetBeforeFb1 - 6000))
+          : Math.max(4000, budgetBeforeFb1);
+
+        const fb1PerfStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
+        const fb1CallStart = performance.now();
+        try {
+          usedModelLabel = `${requestedModelId || activeModel} (${failoverReason} -> gemini-3.5-flash-lite)`;
+          console.log(
+            `[Gemini Fallback] selectedModelId=${requestedModelId || '(default)'} step=secondary fallbackModel=gemini-3.5-flash-lite timeoutMs=${fb1TimeoutMs} reason="${failoverReason}"`
+          );
+          response = await generateContentWithRetry(ai, {
+            model: "gemini-3.5-flash-lite",
+            contents,
+            config: fallbackConfig
+          }, {
+            retries: 0,
+            timeoutMs: fb1TimeoutMs,
+            deadlineMs: geminiDeadlineMs,
+            perfStats: fb1PerfStats,
+          });
+          const fb1Ms = roundPerfMs(performance.now() - fb1CallStart);
+          externalApiTotalMs += fb1Ms;
+          retryCount += fb1PerfStats.retryCount;
+          retryDurationMs += fb1PerfStats.retryDurationMs;
+          fallbackTimings.push({
+            step: 'gemini_secondary_fallback',
+            model: 'gemini-3.5-flash-lite',
+            durationMs: fb1Ms,
+            retries: fb1PerfStats.retryCount,
+            retryDurationMs: fb1PerfStats.retryDurationMs,
+            outcome: 'ok',
+          });
+          resolvedActualModel = "gemini-3.5-flash-lite";
+        } catch (fallback1Err: any) {
+          const fb1Ms = roundPerfMs(performance.now() - fb1CallStart);
+          externalApiTotalMs += fb1Ms;
+          retryCount += fb1PerfStats.retryCount;
+          retryDurationMs += fb1PerfStats.retryDurationMs;
+          fallbackTimings.push({
+            step: 'gemini_secondary_fallback',
+            model: 'gemini-3.5-flash-lite',
+            durationMs: fb1Ms,
+            retries: fb1PerfStats.retryCount,
+            retryDurationMs: fb1PerfStats.retryDurationMs,
+            outcome: 'error',
+          });
+          console.warn(
+            `[Gemini Fallback Failed] step=secondary fallbackModel=gemini-3.5-flash-lite details="${sanitizeErrorForLog(fallback1Err)}" budgetRemainingMs=${Math.max(0, geminiDeadlineMs - Date.now())}`
+          );
+          if (!hasToolsInFallback) {
+            throw fallback1Err;
           }
-        }
-
-        if (!fallbackSucceeded) {
-          // gemini-2.5-flash does not support Gemini 3/4 thinkingLevel — strip thinkingConfig for clean fallback
-          const fallbackConfig = { ...config };
-          delete fallbackConfig.thinkingConfig;
-          const hasToolsInFallback = Array.isArray(fallbackConfig.tools) && fallbackConfig.tools.length > 0;
-          const budgetBeforeFb1 = Math.max(0, geminiDeadlineMs - Date.now());
-          const fb1TimeoutMs = hasToolsInFallback
-            ? Math.min(getGeminiModelTimeoutMs("gemini-2.5-flash"), Math.max(5000, budgetBeforeFb1 - 6000))
-            : Math.max(4000, budgetBeforeFb1);
-
-          const fb1PerfStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
-          const fb1CallStart = performance.now();
+          const fb2PerfStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
+          const fb2CallStart = performance.now();
           try {
-            usedModelLabel = `${requestedModelId || activeModel} (${failoverReason} -> gemini-2.5-flash)`;
+            const configNoTools = { ...fallbackConfig };
+            delete configNoTools.tools;
+            const fb2TimeoutMs = Math.max(4000, geminiDeadlineMs - Date.now());
+            usedModelLabel = `${requestedModelId || activeModel} (${failoverReason} Direct -> gemini-3.5-flash-lite)`;
             console.log(
-              `[Gemini Fallback] selectedModelId=${requestedModelId || '(default)'} step=secondary fallbackModel=gemini-2.5-flash timeoutMs=${fb1TimeoutMs} reason="${failoverReason}"`
+              `[Gemini Fallback] selectedModelId=${requestedModelId || '(default)'} step=direct_no_tools fallbackModel=gemini-3.5-flash-lite timeoutMs=${fb2TimeoutMs} reason="${failoverReason}"`
             );
             response = await generateContentWithRetry(ai, {
-              model: "gemini-2.5-flash",
+              model: "gemini-3.5-flash-lite",
               contents,
-              config: fallbackConfig
+              config: configNoTools
             }, {
               retries: 0,
-              timeoutMs: fb1TimeoutMs,
+              timeoutMs: fb2TimeoutMs,
               deadlineMs: geminiDeadlineMs,
-              perfStats: fb1PerfStats,
+              perfStats: fb2PerfStats,
             });
-            const fb1Ms = roundPerfMs(performance.now() - fb1CallStart);
-            externalApiTotalMs += fb1Ms;
-            retryCount += fb1PerfStats.retryCount;
-            retryDurationMs += fb1PerfStats.retryDurationMs;
+            const fb2Ms = roundPerfMs(performance.now() - fb2CallStart);
+            externalApiTotalMs += fb2Ms;
+            retryCount += fb2PerfStats.retryCount;
+            retryDurationMs += fb2PerfStats.retryDurationMs;
             fallbackTimings.push({
-              step: 'gemini_secondary_fallback',
-              model: 'gemini-2.5-flash',
-              durationMs: fb1Ms,
-              retries: fb1PerfStats.retryCount,
-              retryDurationMs: fb1PerfStats.retryDurationMs,
+              step: 'gemini_direct_no_tools_fallback',
+              model: 'gemini-3.5-flash-lite',
+              durationMs: fb2Ms,
+              retries: fb2PerfStats.retryCount,
+              retryDurationMs: fb2PerfStats.retryDurationMs,
               outcome: 'ok',
             });
-            resolvedActualModel = "gemini-2.5-flash";
-          } catch (fallback1Err: any) {
-            const fb1Ms = roundPerfMs(performance.now() - fb1CallStart);
-            externalApiTotalMs += fb1Ms;
-            retryCount += fb1PerfStats.retryCount;
-            retryDurationMs += fb1PerfStats.retryDurationMs;
+            resolvedActualModel = "gemini-3.5-flash-lite";
+          } catch (fallback2Err: any) {
+            const fb2Ms = roundPerfMs(performance.now() - fb2CallStart);
+            externalApiTotalMs += fb2Ms;
+            retryCount += fb2PerfStats.retryCount;
+            retryDurationMs += fb2PerfStats.retryDurationMs;
             fallbackTimings.push({
-              step: 'gemini_secondary_fallback',
-              model: 'gemini-2.5-flash',
-              durationMs: fb1Ms,
-              retries: fb1PerfStats.retryCount,
-              retryDurationMs: fb1PerfStats.retryDurationMs,
+              step: 'gemini_direct_no_tools_fallback',
+              model: 'gemini-3.5-flash-lite',
+              durationMs: fb2Ms,
+              retries: fb2PerfStats.retryCount,
+              retryDurationMs: fb2PerfStats.retryDurationMs,
               outcome: 'error',
             });
-            console.warn(
-              `[Gemini Fallback Failed] step=secondary fallbackModel=gemini-2.5-flash details="${sanitizeErrorForLog(fallback1Err)}" budgetRemainingMs=${Math.max(0, geminiDeadlineMs - Date.now())}`
+            console.error(
+              `[Gemini Fallback Exhausted] selectedModelId=${requestedModelId || '(default)'} details="${sanitizeErrorForLog(fallback2Err)}"`
             );
-            if (!hasToolsInFallback) {
-              throw fallback1Err;
-            }
-            const fb2PerfStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
-            const fb2CallStart = performance.now();
-            try {
-              const configNoTools = { ...fallbackConfig };
-              delete configNoTools.tools;
-              const fb2TimeoutMs = Math.max(4000, geminiDeadlineMs - Date.now());
-              usedModelLabel = `${requestedModelId || activeModel} (${failoverReason} Direct -> gemini-2.5-flash)`;
-              console.log(
-                `[Gemini Fallback] selectedModelId=${requestedModelId || '(default)'} step=direct_no_tools fallbackModel=gemini-2.5-flash timeoutMs=${fb2TimeoutMs} reason="${failoverReason}"`
-              );
-              response = await generateContentWithRetry(ai, {
-                model: "gemini-2.5-flash",
-                contents,
-                config: configNoTools
-              }, {
-                retries: 0,
-                timeoutMs: fb2TimeoutMs,
-                deadlineMs: geminiDeadlineMs,
-                perfStats: fb2PerfStats,
-              });
-              const fb2Ms = roundPerfMs(performance.now() - fb2CallStart);
-              externalApiTotalMs += fb2Ms;
-              retryCount += fb2PerfStats.retryCount;
-              retryDurationMs += fb2PerfStats.retryDurationMs;
-              fallbackTimings.push({
-                step: 'gemini_direct_no_tools_fallback',
-                model: 'gemini-2.5-flash',
-                durationMs: fb2Ms,
-                retries: fb2PerfStats.retryCount,
-                retryDurationMs: fb2PerfStats.retryDurationMs,
-                outcome: 'ok',
-              });
-              resolvedActualModel = "gemini-2.5-flash";
-            } catch (fallback2Err: any) {
-              const fb2Ms = roundPerfMs(performance.now() - fb2CallStart);
-              externalApiTotalMs += fb2Ms;
-              retryCount += fb2PerfStats.retryCount;
-              retryDurationMs += fb2PerfStats.retryDurationMs;
-              fallbackTimings.push({
-                step: 'gemini_direct_no_tools_fallback',
-                model: 'gemini-2.5-flash',
-                durationMs: fb2Ms,
-                retries: fb2PerfStats.retryCount,
-                retryDurationMs: fb2PerfStats.retryDurationMs,
-                outcome: 'error',
-              });
-              console.error(
-                `[Gemini Fallback Exhausted] selectedModelId=${requestedModelId || '(default)'} details="${sanitizeErrorForLog(fallback2Err)}"`
-              );
-              throw fallback2Err;
-            }
+            throw fallback2Err;
           }
         }
       }
@@ -1897,8 +1821,8 @@ Here are the latest global headlines compiled across our telemetry channels:
         modelUsed: isThinking 
           ? "gemini-3.1-pro-preview (Thinking Mode - Simulated)" 
           : (deepResearchEnabled 
-              ? "gemini-3.5-flash (Deep Research - Simulated)" 
-              : (webSearchEnabled ? "gemini-3.5-flash (Web Grounded - Simulated)" : "gemini-3.5-flash (Simulated)")),
+              ? "gemini-4-hydrogen (Deep Research - Simulated)" 
+              : (webSearchEnabled ? "gemini-4-hydrogen (Web Grounded - Simulated)" : "gemini-4-hydrogen (Simulated)")),
         sources: (webSearchEnabled || deepResearchEnabled) ? [
           { uri: "https://www.google.com/search?q=Vibranium+AI", title: "Vibranium AI Web Search Simulation" },
           { uri: "https://reddit.com", title: "Reddit Discussion Forums" }
@@ -1979,7 +1903,7 @@ ${text}
       const MIN_TRANSLATE_TIMEOUT_MS = 10000;
       const TRANSLATE_SAFETY_MARGIN_MS = 500;
       const translateDeadlineMs = Date.now() + TRANSLATE_TOTAL_BUDGET_MS;
-      const candidateModels = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-3.5-flash"];
+      const candidateModels = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
       let response: any = null;
       let lastErr: any = null;
 
@@ -1997,7 +1921,7 @@ ${text}
             contents: prompt,
             config: {
               responseMimeType: "application/json",
-              temperature: 0.2,
+              ...(!modelName.startsWith('gemini-4-') ? { temperature: 0.2 } : {}),
             }
           }, {
             retries: 0,
@@ -2985,16 +2909,15 @@ Return ONLY a raw JSON object (no markdown, no backticks, pure JSON):
         let response: any = null;
         try {
           response = await generateContentWithRetry(ai, {
-            model: "gemini-2.5-flash",
+            model: "gemini-4-hydrogen",
             contents: prompt,
             config: {
               tools: [{ googleSearch: {} }],
-              temperature: 0.2,
             }
           }, { retries: 0, timeoutMs: 4500 });
         } catch {
           response = await generateContentWithRetry(ai, {
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: prompt,
             config: { temperature: 0.2 }
           }, { retries: 0, timeoutMs: 3500 });
