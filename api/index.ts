@@ -1590,13 +1590,22 @@ Text to translate:
 ${text}
 """`;
 
-      const translateDeadlineMs = Date.now() + Math.min(GEMINI_TOTAL_BUDGET_MS, 42000);
+      const TRANSLATE_TOTAL_BUDGET_MS = Math.min(GEMINI_TOTAL_BUDGET_MS, 42000);
+      const MIN_TRANSLATE_TIMEOUT_MS = 10000;
+      const TRANSLATE_SAFETY_MARGIN_MS = 500;
+      const translateDeadlineMs = Date.now() + TRANSLATE_TOTAL_BUDGET_MS;
       const candidateModels = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-3.5-flash"];
       let response: any = null;
       let lastErr: any = null;
 
       for (const modelName of candidateModels) {
-        if (translateDeadlineMs - Date.now() <= 2000) break;
+        const remainingBudgetMs = translateDeadlineMs - Date.now();
+        if (remainingBudgetMs < MIN_TRANSLATE_TIMEOUT_MS + TRANSLATE_SAFETY_MARGIN_MS) {
+          console.warn(
+            `[Translate] Stopping fallback loop before ${modelName}: remainingBudgetMs=${remainingBudgetMs}ms is below minimum ${MIN_TRANSLATE_TIMEOUT_MS}ms + ${TRANSLATE_SAFETY_MARGIN_MS}ms margin`
+          );
+          break;
+        }
         try {
           response = await generateContentWithRetry(ai, {
             model: modelName,
@@ -1607,7 +1616,7 @@ ${text}
             }
           }, {
             retries: 0,
-            timeoutMs: 9000,
+            timeoutMs: MIN_TRANSLATE_TIMEOUT_MS,
             deadlineMs: translateDeadlineMs,
           });
           if (response?.text) break;
