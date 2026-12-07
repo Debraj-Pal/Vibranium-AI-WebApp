@@ -524,3 +524,210 @@ select:-webkit-autofill:focus {
   border-color: #e2e8f0;
   color: #0f172a;
 }
+
+/* ==========================================================================
+   CHATGPT-INSPIRED CODE BLOCK & SYNTAX HIGHLIGHTING STYLES
+   ========================================================================== */
+.vibranium-code-block,
+.light-theme .vibranium-code-block {
+  background-color: #0d0f14 !important;
+  border-color: #27272a !important;
+  color: #e4e4e7 !important;
+}
+
+.vibranium-code-header,
+.light-theme .vibranium-code-header {
+  background-color: #161821 !important;
+  border-bottom-color: rgba(63, 63, 70, 0.55) !important;
+  color: #a1a1aa !important;
+}
+
+.vibranium-code-header .vibranium-code-lang,
+.light-theme .vibranium-code-header .vibranium-code-lang {
+  color: #d4d4d8 !important;
+}
+
+.vibranium-code-copy-btn,
+.light-theme .vibranium-code-copy-btn {
+  color: #a1a1aa !important;
+  background-color: transparent !important;
+}
+
+.vibranium-code-copy-btn:hover,
+.light-theme .vibranium-code-copy-btn:hover {
+  background-color: rgba(63, 63, 70, 0.55) !important;
+  color: #ffffff !important;
+}
+
+.vibranium-code-copy-btn.is-copied,
+.light-theme .vibranium-code-copy-btn.is-copied {
+  color: #34d399 !important;
+}
+
+.vibranium-code-block,
+.vibranium-code-block pre,
+.vibranium-code-block code,
+.vibranium-code-block code *,
+.vibranium-code-block .hljs,
+.vibranium-code-block .hljs * {
+  text-decoration: none !important;
+  text-decoration-line: none !important;
+  border-bottom-width: 0;
+}
+
+.vibranium-code-pre {
+  margin: 0;
+  padding: 0.875rem 1rem;
+  background: transparent !important;
+  color: #e4e4e7 !important;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  tab-size: 2;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.vibranium-code-element,
+.vibranium-code-pre code.hljs {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: #e4e4e7;
+  font-family: var(--font-mono);
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* Custom horizontal scrollbar exclusively for code blocks */
+.vibranium-code-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.45) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.vibranium-code-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px !important;
+  display: block !important;
+}
+
+.vibranium-code-scroll::-webkit-scrollbar:horizontal {
+  height: 6px !important;
+  display: block !important;
+}
+
+.vibranium-code-scroll::-webkit-scrollbar-track {
+  background: rgba(13, 15, 20, 0.7);
+}
+
+.vibranium-code-scroll::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.45);
+  border-radius: 9999px;
+}
+
+.vibranium-code-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(161, 161, 170, 0.75);
+}
+
+/* Curated Dark Syntax Highlighting Palette (highlight.js tokens) */
+.vibranium-code-block .hljs-comment,
+.vibranium-code-block .hljs-quote {
+  color: #6b7280;
+  font-style: italic;
+}
+
+.vibranium-code-block .hljs-keyword,
+.vibranium-code-block .hljs-selector-tag,
+.vibranium-code-block .hljs-doctag,
+.vibranium-code-block .hljs-template-tag,
+.vibranium-code-block .hljs-variable.language_ {
+  color: #c678dd;
+}
+
+.vibranium-code-block .hljs-string,
+.vibranium-code-block .hljs-regexp,
+.vibranium-code-block .hljs-meta .hljs-string {
+  color: #98c379;
+}
+
+.vibranium-code-block .hljs-number,
+.vibranium-code-block .hljs-literal,
+.vibranium-code-block .hljs-attr,
+.vibranium-code-block .hljs-selector-attr,
+.vibranium-code-block .hljs-selector-pseudo,
+.vibranium-code-block .hljs-variable.constant_ {
+  color: #d19a66;
+}
+
+.vibranium-code-block .hljs-title,
+.vibranium-code-block .hljs-title.function_,
+.vibranium-code-block .hljs-section {
+  color: #61afef;
+}
+
+.vibranium-code-block .hljs-type,
+.vibranium-code-block .hljs-title.class_,
+.vibranium-code-block .hljs-title.class_.inherited__,
+.vibranium-code-block .hljs-class .hljs-title,
+.vibranium-code-block .hljs-built_in {
+  color: #e5c07b;
+}
+
+.vibranium-code-block .hljs-name,
+.vibranium-code-block .hljs-tag,
+.vibranium-code-block .hljs-selector-class,
+.vibranium-code-block .hljs-selector-id {
+  color: #e06c75;
+}
+
+.vibranium-code-block .hljs-attribute,
+.vibranium-code-block .hljs-property,
+.vibranium-code-block .hljs-operator,
+.vibranium-code-block .hljs-symbol,
+.vibranium-code-block .hljs-bullet {
+  color: #56b6c2;
+}
+
+.vibranium-code-block .hljs-variable,
+.vibranium-code-block .hljs-template-variable,
+.vibranium-code-block .hljs-params,
+.vibranium-code-block .hljs-subst,
+.vibranium-code-block .hljs-punctuation {
+  color: #e4e4e7;
+}
+
+.vibranium-code-block .hljs-meta,
+.vibranium-code-block .hljs-meta .hljs-keyword {
+  color: #61afef;
+}
+
+.vibranium-code-block .hljs-addition {
+  color: #98c379;
+  background-color: rgba(34, 197, 94, 0.14);
+}
+
+.vibranium-code-block .hljs-deletion {
+  color: #f87171;
+  background-color: rgba(239, 68, 68, 0.14);
+}
+
+.vibranium-code-block .hljs-emphasis {
+  font-style: italic;
+}
+
+.vibranium-code-block .hljs-strong {
+  font-weight: 600;
+}
+
+.light-theme .vibranium-inline-code {
+  background-color: #f1f5f9 !important;
+  color: #4338ca !important;
+  border-color: #cbd5e1 !important;
+}
+

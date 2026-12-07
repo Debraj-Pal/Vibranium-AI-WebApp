@@ -1,8 +1,9 @@
-import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useLayoutEffect, createContext, useContext } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import rehypeHighlight from 'rehype-highlight';
 import { getApiUrl, safeApiFetch } from '../lib/api';
 import { db } from '../lib/firebase';
 import { collection, addDoc, setDoc, serverTimestamp, query, orderBy, onSnapshot, getDocs, doc, updateDoc, getDoc } from 'firebase/firestore';
@@ -117,6 +118,259 @@ const TOP_AI_MODELS = [
   { id: 'nemotron-3-ultra', name: 'Nemotron 3 Ultra', isFree: false, tag: 'Max' },
   { id: 'gemma-4', name: 'Google Gemma 4', isFree: false, tag: 'Max' },
 ];
+
+const CodeBlockContext = createContext<boolean>(false);
+
+const CODE_LANGUAGE_LABELS: Record<string, string> = {
+  ts: 'TypeScript',
+  typescript: 'TypeScript',
+  tsx: 'TSX',
+  js: 'JavaScript',
+  javascript: 'JavaScript',
+  jsx: 'JSX',
+  mjs: 'JavaScript',
+  cjs: 'JavaScript',
+  py: 'Python',
+  python: 'Python',
+  'python-repl': 'Python',
+  java: 'Java',
+  cpp: 'C++',
+  'c++': 'C++',
+  cxx: 'C++',
+  cc: 'C++',
+  hpp: 'C++',
+  c: 'C',
+  h: 'C',
+  cs: 'C#',
+  csharp: 'C#',
+  html: 'HTML',
+  htm: 'HTML',
+  xml: 'XML',
+  svg: 'SVG',
+  css: 'CSS',
+  scss: 'SCSS',
+  sass: 'Sass',
+  less: 'Less',
+  json: 'JSON',
+  json5: 'JSON',
+  jsonc: 'JSON',
+  bash: 'Bash',
+  sh: 'Shell',
+  zsh: 'Zsh',
+  shell: 'Shell',
+  sql: 'SQL',
+  mysql: 'SQL',
+  postgres: 'PostgreSQL',
+  postgresql: 'PostgreSQL',
+  sqlite: 'SQL',
+  yaml: 'YAML',
+  yml: 'YAML',
+  md: 'Markdown',
+  markdown: 'Markdown',
+  go: 'Go',
+  golang: 'Go',
+  rs: 'Rust',
+  rust: 'Rust',
+  rb: 'Ruby',
+  ruby: 'Ruby',
+  php: 'PHP',
+  swift: 'Swift',
+  kt: 'Kotlin',
+  kotlin: 'Kotlin',
+  graphql: 'GraphQL',
+  gql: 'GraphQL',
+  ini: 'INI',
+  toml: 'TOML',
+  env: 'ENV',
+  diff: 'Diff',
+  patch: 'Diff',
+  lua: 'Lua',
+  r: 'R',
+  perl: 'Perl',
+  pl: 'Perl',
+  makefile: 'Makefile',
+  mk: 'Makefile',
+  dockerfile: 'Dockerfile',
+  docker: 'Dockerfile',
+  powershell: 'PowerShell',
+  ps1: 'PowerShell',
+  pwsh: 'PowerShell',
+  dart: 'Dart',
+  scala: 'Scala',
+  objectivec: 'Objective-C',
+  objc: 'Objective-C',
+  vbnet: 'VB.NET',
+  wasm: 'WebAssembly',
+  arduino: 'Arduino',
+  latex: 'LaTeX',
+  tex: 'LaTeX',
+};
+
+function formatCodeLanguageLabel(rawLang?: string | null): string {
+  if (!rawLang) return 'Plain Text';
+  const normalized = rawLang.trim().toLowerCase();
+  if (!normalized || ['text', 'txt', 'plaintext', 'plain', 'none', 'nohighlight'].includes(normalized)) {
+    return 'Plain Text';
+  }
+  return CODE_LANGUAGE_LABELS[normalized] || 'Plain Text';
+}
+
+function extractTextFromHast(node: any): string {
+  if (!node) return '';
+  if (typeof node.value === 'string') return node.value;
+  if (Array.isArray(node.children)) {
+    return node.children.map(extractTextFromHast).join('');
+  }
+  return '';
+}
+
+function extractTextFromReactNode(node: React.ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractTextFromReactNode).join('');
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractTextFromReactNode(node.props.children);
+  }
+  return '';
+}
+
+function extractLanguageFromClassName(className: unknown): string | null {
+  const list = Array.isArray(className)
+    ? className.join(' ')
+    : typeof className === 'string'
+    ? className
+    : '';
+  const match = list.match(/(?:^|\s)language-([^\s]+)/i);
+  return match ? match[1] : null;
+}
+
+const MarkdownCode: React.FC<React.HTMLAttributes<HTMLElement> & { node?: any }> = ({
+  className,
+  children,
+  node: _node,
+  ...props
+}) => {
+  const isInsidePre = useContext(CodeBlockContext);
+
+  if (isInsidePre) {
+    return (
+      <code
+        {...props}
+        className={`vibranium-code-element ${className || ''}`.trim()}
+      >
+        {children}
+      </code>
+    );
+  }
+
+  return (
+    <code
+      {...props}
+      className="vibranium-inline-code bg-zinc-950/90 px-1.5 py-0.5 rounded-md font-mono text-[12px] text-indigo-300 border border-zinc-800/80 break-words"
+    >
+      {children}
+    </code>
+  );
+};
+
+interface MarkdownCodeBlockProps {
+  node?: any;
+  children?: React.ReactNode;
+}
+
+const MarkdownCodeBlock: React.FC<MarkdownCodeBlockProps> = ({ node, children }) => {
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const hastCodeNode = Array.isArray(node?.children)
+    ? node.children.find((child: any) => child?.tagName === 'code') || node
+    : node;
+
+  let rawLang = extractLanguageFromClassName(hastCodeNode?.properties?.className);
+  if (!rawLang && React.isValidElement<{ className?: string }>(children)) {
+    rawLang = extractLanguageFromClassName(children.props.className);
+  }
+  const languageLabel = formatCodeLanguageLabel(rawLang);
+
+  const rawCodeFromHast = extractTextFromHast(hastCodeNode);
+  const rawCode = (rawCodeFromHast || extractTextFromReactNode(children)).replace(/\n$/, '');
+
+  const handleCopyCode = async () => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(rawCode);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+    } catch {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = rawCode;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        textarea.style.pointerEvents = 'none';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch (err) {
+        console.error('Failed to copy code block:', err);
+        return;
+      }
+    }
+
+    setCopied(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      setCopied(false);
+    }, 2000);
+  };
+
+  return (
+    <CodeBlockContext.Provider value={true}>
+      <div className="vibranium-code-block my-3 w-full max-w-full rounded-xl overflow-hidden border border-zinc-800 bg-[#0d0f14] shadow-md">
+        <div className="vibranium-code-header flex items-center justify-between gap-3 px-3.5 py-2 bg-[#161821] border-b border-zinc-800/80 select-none">
+          <span className="vibranium-code-lang text-[11.5px] font-medium text-zinc-300 tracking-wide truncate">
+            {languageLabel}
+          </span>
+          <button
+            type="button"
+            onClick={handleCopyCode}
+            aria-label={copied ? 'Copied code' : 'Copy code'}
+            className={`vibranium-code-copy-btn flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+              copied ? 'is-copied text-emerald-400' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Copied!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+                <span>Copy Code</span>
+              </>
+            )}
+          </button>
+        </div>
+        <div className="vibranium-code-scroll w-full overflow-x-auto">
+          <pre className="vibranium-code-pre m-0 min-h-[2.5rem]">{children}</pre>
+        </div>
+      </div>
+    </CodeBlockContext.Provider>
+  );
+};
 
 export default function ChatArea({
   settings,
@@ -1650,10 +1904,13 @@ ${generateSmartOfflineFallback(textToSend)}`;
   // Custom helper to format assistant's message content dynamically using react-markdown
   const renderFormattedMessageContent = (content: string) => {
     return (
-      <div className="text-zinc-300 text-sm space-y-2 leading-relaxed min-w-0">
+      <div className="text-zinc-300 text-sm space-y-2 leading-relaxed min-w-0 max-w-full">
         <Markdown
           remarkPlugins={[remarkGfm, remarkMath]}
-          rehypePlugins={[[rehypeKatex, { throwOnError: false, errorColor: '#f87171', strict: false }]]}
+          rehypePlugins={[
+            [rehypeKatex, { throwOnError: false, errorColor: '#f87171', strict: false }],
+            [rehypeHighlight, { detect: false, ignoreMissing: true, plainText: ['text', 'txt', 'plaintext', 'plain'] }]
+          ]}
           components={{
             p: ({ children }) => <p className="mb-2 last:mb-0 leading-relaxed text-zinc-300">{children}</p>,
             ul: ({ children }) => <ul className="list-disc pl-5 mb-2 space-y-1 text-zinc-300">{children}</ul>,
@@ -1664,8 +1921,24 @@ ${generateSmartOfflineFallback(textToSend)}`;
             h1: ({ children }) => <h1 className="text-lg font-bold text-white mt-3 mb-1">{children}</h1>,
             h2: ({ children }) => <h2 className="text-md font-semibold text-white mt-3 mb-1">{children}</h2>,
             h3: ({ children }) => <h3 className="text-sm font-semibold text-white mt-2 mb-1">{children}</h3>,
-            code: ({ children }) => <code className="bg-zinc-950 px-1.5 py-0.5 rounded font-mono text-xs text-indigo-300 border border-zinc-850">{children}</code>,
-            pre: ({ children }) => <pre className="bg-zinc-950 p-3 rounded-lg overflow-x-auto font-mono text-xs my-2 border border-zinc-850 text-indigo-200">{children}</pre>,
+            blockquote: ({ children }) => (
+              <blockquote className="my-2.5 border-l-2 border-indigo-500/60 pl-3.5 py-0.5 text-zinc-400 italic">
+                {children}
+              </blockquote>
+            ),
+            hr: () => <hr className="my-4 border-zinc-800" />,
+            a: ({ href, children }) => (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2 break-words"
+              >
+                {children}
+              </a>
+            ),
+            code: MarkdownCode,
+            pre: MarkdownCodeBlock,
             table: ({ children }) => (
               <div className="my-3 w-full max-w-full overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950/60 shadow-sm">
                 <table className="w-full border-collapse text-left text-xs sm:text-sm">
@@ -2014,7 +2287,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
             >
               {/* Message bubble */}
               <div 
-                className={`rounded-2xl px-4.5 py-3 text-sm leading-relaxed max-w-full select-text shadow-sm ${
+                className={`rounded-2xl px-4.5 py-3 text-sm leading-relaxed max-w-full min-w-0 select-text shadow-sm ${
                   m.role === 'user'
                     ? 'bg-zinc-800 text-white font-medium rounded-tr-none'
                     : 'bg-zinc-900 border border-zinc-800 text-zinc-300 rounded-tl-none'
@@ -2048,7 +2321,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
                     <span className="whitespace-pre-wrap">{m.content}</span>
                   </div>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="space-y-2 min-w-0 max-w-full">
                     {m.isImage && m.imageUrl ? (
                       <div className="flex flex-col gap-2">
                         {/* Custom Header indicating the Image Generator Engine */}
@@ -2058,7 +2331,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
                         </div>
                         {/* Clean representation of the text content / prompt */}
                         {m.content && (
-                          <div className="text-zinc-300 text-sm mb-1 leading-relaxed">
+                          <div className="text-zinc-300 text-sm mb-1 leading-relaxed min-w-0 max-w-full">
                             {renderFormattedMessageContent(m.content)}
                           </div>
                         )}
@@ -2081,7 +2354,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
                         </div>
                       </div>
                     ) : (
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0 max-w-full">
                         {renderFormattedMessageContent(m.content)}
                       </div>
                     )}
