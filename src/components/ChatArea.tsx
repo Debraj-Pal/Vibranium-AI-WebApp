@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
 import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { getApiUrl, safeApiFetch } from '../lib/api';
 import { db } from '../lib/firebase';
 import { collection, addDoc, setDoc, serverTimestamp, query, orderBy, onSnapshot, getDocs, doc, updateDoc, getDoc } from 'firebase/firestore';
@@ -1650,8 +1651,9 @@ ${generateSmartOfflineFallback(textToSend)}`;
   // Custom helper to format assistant's message content dynamically using react-markdown
   const renderFormattedMessageContent = (content: string) => {
     return (
-      <div className="text-zinc-300 text-sm space-y-2 leading-relaxed">
+      <div className="text-zinc-300 text-sm space-y-2 leading-relaxed min-w-0">
         <Markdown
+          remarkPlugins={[remarkGfm]}
           components={{
             p: ({ children }) => <p className="mb-2 last:mb-0 leading-relaxed text-zinc-300">{children}</p>,
             ul: ({ children }) => <ul className="list-disc pl-5 mb-2 space-y-1 text-zinc-300">{children}</ul>,
@@ -1664,6 +1666,44 @@ ${generateSmartOfflineFallback(textToSend)}`;
             h3: ({ children }) => <h3 className="text-sm font-semibold text-white mt-2 mb-1">{children}</h3>,
             code: ({ children }) => <code className="bg-zinc-950 px-1.5 py-0.5 rounded font-mono text-xs text-indigo-300 border border-zinc-850">{children}</code>,
             pre: ({ children }) => <pre className="bg-zinc-950 p-3 rounded-lg overflow-x-auto font-mono text-xs my-2 border border-zinc-850 text-indigo-200">{children}</pre>,
+            table: ({ children }) => (
+              <div className="my-3 w-full max-w-full overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950/60 shadow-sm">
+                <table className="w-full border-collapse text-left text-xs sm:text-sm">
+                  {children}
+                </table>
+              </div>
+            ),
+            thead: ({ children }) => (
+              <thead className="bg-zinc-950 border-b border-zinc-800 text-zinc-100">
+                {children}
+              </thead>
+            ),
+            tbody: ({ children }) => (
+              <tbody className="divide-y divide-zinc-800/80 bg-zinc-900/40 [&>tr]:hover:bg-zinc-800/50">
+                {children}
+              </tbody>
+            ),
+            tr: ({ children }) => (
+              <tr className="transition-colors">
+                {children}
+              </tr>
+            ),
+            th: ({ children, style }) => (
+              <th
+                style={style}
+                className="px-3.5 py-2.5 font-semibold text-white whitespace-nowrap border-r border-zinc-800/70 last:border-r-0"
+              >
+                {children}
+              </th>
+            ),
+            td: ({ children, style }) => (
+              <td
+                style={style}
+                className="px-3.5 py-2.5 text-zinc-300 align-top border-r border-zinc-800/60 last:border-r-0 leading-relaxed min-w-[96px] break-words"
+              >
+                {children}
+              </td>
+            ),
             img: ({ src, alt }) => (
               <span 
                 className="block my-3 max-w-lg rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950/40 p-1 cursor-pointer group hover:border-zinc-700/80 transition-colors"
