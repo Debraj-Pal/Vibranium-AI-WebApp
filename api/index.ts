@@ -2,7 +2,10 @@ import express from "express";
 import path from "path";
 import dotenv from "dotenv";
 import fs from "fs";
+import { performance } from "perf_hooks";
 import { GoogleGenAI, ThinkingLevel, GenerateVideosOperation } from "@google/genai";
+
+const roundPerfMs = (ms: number): number => Math.round(ms * 100) / 100;
 
 if (fs.existsSync(path.join(process.cwd(), ".env"))) {
   dotenv.config({ quiet: true } as any);
@@ -303,11 +306,19 @@ function sanitizeErrorForLog(error: any): string {
     .slice(0, 220);
 }
 
+interface GeminiPerfStats {
+  attempts: number;
+  retryCount: number;
+  retryDurationMs: number;
+  attemptDurationsMs: number[];
+}
+
 interface GeminiRetryOptions {
   retries?: number;
   delay?: number;
   timeoutMs?: number;
   deadlineMs?: number;
+  perfStats?: GeminiPerfStats;
 }
 
 // Helper to get Gemini Client dynamically with latest env vars
@@ -347,6 +358,7 @@ async function generateContentWithRetry(
   const retryDelay = typeof retriesOrConfig === 'number' ? delay : (retriesOrConfig.delay ?? 400);
   const requestedTimeoutMs = typeof retriesOrConfig === 'number' ? timeoutMsArg : retriesOrConfig.timeoutMs;
   const deadlineMs = typeof retriesOrConfig === 'number' ? deadlineMsArg : retriesOrConfig.deadlineMs;
+  const perfStats = typeof retriesOrConfig === 'number' ? undefined : retriesOrConfig.perfStats;
 
   const baseTimeoutMs = requestedTimeoutMs ?? getGeminiModelTimeoutMs(options.model);
   const remainingBudgetMs = deadlineMs !== undefined ? deadlineMs - Date.now() : undefined;
@@ -388,6 +400,7 @@ async function generateContentWithRetry(
     },
   };
 
+  const attemptStartPerf = performance.now();
   try {
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
@@ -402,7 +415,7 @@ async function generateContentWithRetry(
       }, effectiveTimeoutMs);
     });
 
-    return await Promise.race([
+    const result = await Promise.race([
       aiClient.models.generateContent({
         model: options.model,
         contents: options.contents,
@@ -410,7 +423,16 @@ async function generateContentWithRetry(
       }),
       timeoutPromise,
     ]);
+    if (perfStats) {
+      perfStats.attempts += 1;
+      perfStats.attemptDurationsMs.push(roundPerfMs(performance.now() - attemptStartPerf));
+    }
+    return result;
   } catch (error: any) {
+    if (perfStats) {
+      perfStats.attempts += 1;
+      perfStats.attemptDurationsMs.push(roundPerfMs(performance.now() - attemptStartPerf));
+    }
     const errorStr = String(error?.message || error).toUpperCase();
 
     // Explicit timeout / abort -> fail over immediately without burning extra budget on the hanging model
@@ -446,12 +468,18 @@ async function generateContentWithRetry(
     if (isHighDemandOr503) {
       if (retries > 0 && hasBudgetToRetry) {
         console.log(`[Gemini API Info] Transient 503 retry for ${options.model} (${retries} left, delay=${retryDelay}ms)`);
+        const waitStartPerf = performance.now();
         await new Promise((resolve) => setTimeout(resolve, retryDelay));
+        if (perfStats) {
+          perfStats.retryCount += 1;
+          perfStats.retryDurationMs = roundPerfMs(perfStats.retryDurationMs + (performance.now() - waitStartPerf));
+        }
         return generateContentWithRetry(aiClient, options, {
           retries: retries - 1,
           delay: retryDelay,
           timeoutMs: requestedTimeoutMs,
           deadlineMs,
+          perfStats,
         });
       }
       throw error;
@@ -469,12 +497,18 @@ async function generateContentWithRetry(
 
     if (isRateLimit && retries > 0 && hasBudgetToRetry) {
       console.log(`[Gemini API Info] Rate limit retry for ${options.model} (${retries} left, delay=${retryDelay}ms)`);
+      const waitStartPerf = performance.now();
       await new Promise((resolve) => setTimeout(resolve, retryDelay));
+      if (perfStats) {
+        perfStats.retryCount += 1;
+        perfStats.retryDurationMs = roundPerfMs(perfStats.retryDurationMs + (performance.now() - waitStartPerf));
+      }
       return generateContentWithRetry(aiClient, options, {
         retries: retries - 1,
         delay: retryDelay * 2,
         timeoutMs: requestedTimeoutMs,
         deadlineMs,
+        perfStats,
       });
     }
     throw error;
@@ -558,12 +592,63 @@ function cleanErrorText(errStr: string): string {
 // API Routes
 app.post("/api/chat", async (req, res) => {
   const requestStartedAt = Date.now();
+  const chatPerfStart = performance.now();
   const geminiDeadlineMs = requestStartedAt + GEMINI_TOTAL_BUDGET_MS;
+
+  let preprocessMs = 0;
+  let fileExtractMs = 0;
+  let filesProcessed = 0;
+  let aiClientInitMs = 0;
+  let primaryModel: string | null = null;
+  let primaryModelMs: number | null = null;
+  let retryCount = 0;
+  let retryDurationMs = 0;
+  let externalApiTotalMs = 0;
+  const fallbackTimings: Array<{
+    step: string;
+    model: string;
+    durationMs: number;
+    retries: number;
+    retryDurationMs: number;
+    outcome: "ok" | "error";
+  }> = [];
+
+  const sendTimedChatJson = (statusCode: number, body: any, routeOutcome: string) => {
+    const serializeStart = performance.now();
+    const result = statusCode === 200 ? res.json(body) : res.status(statusCode).json(body);
+    const serializeMs = roundPerfMs(performance.now() - serializeStart);
+    const totalMs = roundPerfMs(performance.now() - chatPerfStart);
+    console.log(
+      `[Chat Perf] ${JSON.stringify({
+        outcome: routeOutcome,
+        statusCode,
+        requestedModelId: req.body?.modelId || "(default)",
+        modelUsed: body?.modelUsed || null,
+        messageCount: Array.isArray(req.body?.messages) ? req.body.messages.length : 0,
+        totalMs,
+        preprocessMs: roundPerfMs(preprocessMs),
+        fileExtractMs: roundPerfMs(fileExtractMs),
+        filesProcessed,
+        aiClientInitMs: roundPerfMs(aiClientInitMs),
+        primaryModel,
+        primaryModelMs,
+        retryCount,
+        retryDurationMs: roundPerfMs(retryDurationMs),
+        fallbackModels: fallbackTimings,
+        externalApiTotalMs: roundPerfMs(externalApiTotalMs),
+        serializeMs,
+      })}`
+    );
+    return result;
+  };
+
   try {
+    const preStage1Start = performance.now();
     const { messages, systemInstruction, temperature, webSearchEnabled, deepResearchEnabled, thinkingModeEnabled, imageModeEnabled, locationContext, modelId, clientTimeZone, clientLocalDateString, clientFormattedDate, clientFormattedTime, mapsGroundingEnabled } = req.body;
 
     if (!messages || !Array.isArray(messages)) {
-      return res.status(400).json({ error: "Missing or invalid messages array" });
+      preprocessMs += performance.now() - preStage1Start;
+      return sendTimedChatJson(400, { error: "Missing or invalid messages array" }, "validation_error");
     }
 
     // Initialize real-time date/time formatting variables early
@@ -594,10 +679,13 @@ app.post("/api/chat", async (req, res) => {
         tzDisplay = "UTC";
       }
     }
+    preprocessMs += performance.now() - preStage1Start;
 
     // Process and enrich attached files across all messages for ALL models
+    const fileLoopStart = performance.now();
     for (const m of messages) {
       if (m.file) {
+        filesProcessed += 1;
         const extractedText = await extractTextFromAttachedFile(m.file);
         if (extractedText && extractedText.trim().length > 0) {
           const docHeader = `[ATTACHED DOCUMENT / FILE: "${m.file.name}"]\nDocument Text Content:\n${extractedText}\n\n`;
@@ -607,7 +695,9 @@ app.post("/api/chat", async (req, res) => {
         }
       }
     }
+    fileExtractMs = performance.now() - fileLoopStart;
 
+    const preStage2Start = performance.now();
     // Prepare content format for Gemini API
     const contents = messages.map((m: any) => {
       const parts: any[] = [];
@@ -634,8 +724,10 @@ app.post("/api/chat", async (req, res) => {
 
     const isThinking = !!thinkingModeEnabled;
     const isImageGeneration = !!imageModeEnabled;
+    preprocessMs += performance.now() - preStage2Start;
 
     if (isImageGeneration) {
+      const preImgStart = performance.now();
       const lastUserMsg = messages.filter((m: any) => m.role === "user").pop();
       const userPrompt = lastUserMsg?.content || "A futuristic sci-fi digital art painting of Vibranium AI, highly detailed, metallic cybernetic style";
       const hasImageFile = lastUserMsg?.file && lastUserMsg.file.mimeType?.startsWith('image/') && lastUserMsg.file.base64;
@@ -659,11 +751,16 @@ app.post("/api/chat", async (req, res) => {
       let geminiError = "";
       let openRouterError = "";
 
-      const ai = getAiClient();
       const openRouterKey = process.env.OPENROUTER_API_KEY || process.env.VITE_OPENROUTER_API_KEY || process.env.OPEN_ROUTER_API_KEY || process.env.OPENROUTER_KEY;
+      preprocessMs += performance.now() - preImgStart;
+
+      const aiImgInitStart = performance.now();
+      const ai = getAiClient();
+      aiClientInitMs += performance.now() - aiImgInitStart;
 
       // 1. Try Google Gemini Nano Banana (Imagen 3) first if client is available
       if (ai) {
+        const imagenCallStart = performance.now();
         try {
           console.log(`Generating image using Google Gemini Nano Banana (Imagen 3) for prompt: "${userPrompt}"`);
           if (typeof (ai.models as any).generateImages === 'function') {
@@ -676,18 +773,28 @@ app.post("/api/chat", async (req, res) => {
                 aspectRatio: '1:1'
               }
             });
+            const imagenMs = roundPerfMs(performance.now() - imagenCallStart);
+            externalApiTotalMs += imagenMs;
+            primaryModel = 'imagen-3.0-generate-002';
+            primaryModelMs = imagenMs;
             if (imgRes.generatedImages?.[0]?.image?.imageBytes) {
               base64Image = imgRes.generatedImages[0].image.imageBytes;
               modelNameUsed = "Google Gemini Nano Banana (Imagen 3)";
             }
           }
         } catch (err: any) {
+          const imagenMs = roundPerfMs(performance.now() - imagenCallStart);
+          externalApiTotalMs += imagenMs;
+          primaryModel = 'imagen-3.0-generate-002';
+          primaryModelMs = imagenMs;
           geminiError = err.message || String(err);
           console.warn("Nano Banana Imagen 3 generateImages attempt failed:", err);
         }
 
         // 2. Try Gemini Flash Image generateContent if Nano Banana failed
         if (!base64Image) {
+          const imgFlashStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
+          const imgFlashStart = performance.now();
           try {
             const parts: any[] = [];
             if (hasImageFile) {
@@ -710,7 +817,25 @@ app.post("/api/chat", async (req, res) => {
                   ...(isHighQualityRequested ? { imageSize: "1K" } : {})
                 }
               }
-            }, { retries: 0, timeoutMs: 18000, deadlineMs: geminiDeadlineMs });
+            }, { retries: 0, timeoutMs: 18000, deadlineMs: geminiDeadlineMs, perfStats: imgFlashStats });
+
+            const imgFlashMs = roundPerfMs(performance.now() - imgFlashStart);
+            externalApiTotalMs += imgFlashMs;
+            retryCount += imgFlashStats.retryCount;
+            retryDurationMs += imgFlashStats.retryDurationMs;
+            if (!primaryModel) {
+              primaryModel = targetModel;
+              primaryModelMs = imgFlashMs;
+            } else {
+              fallbackTimings.push({
+                step: 'image_fallback_flash_image',
+                model: targetModel,
+                durationMs: imgFlashMs,
+                retries: imgFlashStats.retryCount,
+                retryDurationMs: imgFlashStats.retryDurationMs,
+                outcome: 'ok',
+              });
+            }
 
             if (imgResponse.candidates?.[0]?.content?.parts) {
               for (const part of imgResponse.candidates[0].content.parts) {
@@ -722,6 +847,23 @@ app.post("/api/chat", async (req, res) => {
               }
             }
           } catch (err: any) {
+            const imgFlashMs = roundPerfMs(performance.now() - imgFlashStart);
+            externalApiTotalMs += imgFlashMs;
+            retryCount += imgFlashStats.retryCount;
+            retryDurationMs += imgFlashStats.retryDurationMs;
+            if (!primaryModel) {
+              primaryModel = 'gemini-3.1-flash-image';
+              primaryModelMs = imgFlashMs;
+            } else {
+              fallbackTimings.push({
+                step: 'image_fallback_flash_image',
+                model: 'gemini-3.1-flash-image',
+                durationMs: imgFlashMs,
+                retries: imgFlashStats.retryCount,
+                retryDurationMs: imgFlashStats.retryDurationMs,
+                outcome: 'error',
+              });
+            }
             geminiError = (geminiError ? geminiError + " | " : "") + (err.message || String(err));
             console.warn("Gemini Flash Image generateContent failed:", err);
           }
@@ -733,6 +875,8 @@ app.post("/api/chat", async (req, res) => {
       // 3. Fallback to ByteDance Seedream 4.5 via OpenRouter if both Gemini models failed or key was missing
       if (!base64Image) {
         if (openRouterKey && openRouterKey.trim() !== '') {
+          const orImgStart = performance.now();
+          let orImgOutcome: "ok" | "error" = "error";
           try {
             console.log(`Fallback: Generating image using bytedance-seed/seedream-4.5 on OpenRouter for prompt: "${userPrompt}"`);
             
@@ -758,6 +902,7 @@ app.post("/api/chat", async (req, res) => {
                 if (item.b64_json) {
                   base64Image = item.b64_json;
                   modelNameUsed = "ByteDance Seedream 4.5 (via OpenRouter)";
+                  orImgOutcome = "ok";
                 } else if (item.url) {
                   // If OpenRouter returned a URL instead of base64, try to download and convert to base64
                   try {
@@ -771,10 +916,12 @@ app.post("/api/chat", async (req, res) => {
                       imageUrlDirect = item.url;
                       modelNameUsed = "ByteDance Seedream 4.5 (via OpenRouter URL)";
                     }
+                    orImgOutcome = "ok";
                   } catch (urlErr) {
                     console.warn("Failed to convert image URL to base64, using url directly:", urlErr);
                     imageUrlDirect = item.url;
                     modelNameUsed = "ByteDance Seedream 4.5 (via OpenRouter URL)";
+                    orImgOutcome = "ok";
                   }
                 } else {
                   openRouterError = "Success response but both b64_json and url fields were missing.";
@@ -792,6 +939,17 @@ app.post("/api/chat", async (req, res) => {
           } catch (orErr: any) {
             openRouterError = orErr.message || String(orErr);
             console.error("Failed to generate image via OpenRouter Seedream 4.5:", orErr);
+          } finally {
+            const orImgMs = roundPerfMs(performance.now() - orImgStart);
+            externalApiTotalMs += orImgMs;
+            fallbackTimings.push({
+              step: 'image_fallback_openrouter',
+              model: 'bytedance-seed/seedream-4.5',
+              durationMs: orImgMs,
+              retries: 0,
+              retryDurationMs: 0,
+              outcome: orImgOutcome,
+            });
           }
         } else {
           openRouterError = "OPENROUTER_API_KEY is not configured in Secrets.";
@@ -801,7 +959,7 @@ app.post("/api/chat", async (req, res) => {
       // Return successful image generation
       if (base64Image || imageUrlDirect) {
         const finalImgUrl = imageUrlDirect || `data:image/png;base64,${base64Image}`;
-        return res.json({
+        return sendTimedChatJson(200, {
           content: hasImageFile
             ? `Here is your modified image based on your photo and prompt using **${modelNameUsed}**: **"${userPrompt}"**`
             : `Here is the image generated using **${modelNameUsed}** based on your prompt: **"${userPrompt}"**`,
@@ -809,7 +967,7 @@ app.post("/api/chat", async (req, res) => {
           sources: [],
           isImage: true,
           imageUrl: finalImgUrl
-        });
+        }, "image_ok");
       }
 
       // 4. Ultimate Creative Fallback Engine (Pollinations.ai)
@@ -828,17 +986,20 @@ app.post("/api/chat", async (req, res) => {
       
       fallbackContent += `\n\n*To use ByteDance Seedream 4.5 or Google Gemini natively, please ensure your respective API keys (\`OPENROUTER_API_KEY\` / \`GEMINI_API_KEY\`) are properly set with active credits under **Settings > Secrets**.*`;
 
-      return res.json({
+      return sendTimedChatJson(200, {
         content: fallbackContent,
         modelUsed: "Google Gemini Nano Banana (Creative Fallback Engine)",
         sources: [],
         isImage: true,
         imageUrl: mockImgUrl
-      });
+      }, "image_creative_fallback");
     }
 
+    const aiInitStart = performance.now();
     const ai = getAiClient();
+    aiClientInitMs += performance.now() - aiInitStart;
     if (ai) {
+      const preStage3Start = performance.now();
       // Determine if search tools are needed
       const tools: any[] = [];
       if (mapsGroundingEnabled) {
@@ -893,6 +1054,8 @@ When the user asks about weather, climate, temperature, or location, proactively
         finalSystemInstruction += "\n\n[THINKING MODE ACTIVE]\nYou are running in Thinking Mode. You must use step-by-step reasoning and deep thinking to analyze this complex query. Outline your rationale, verify your logical pathways, and structure your final response beautifully with details.";
       }
 
+      preprocessMs += performance.now() - preStage3Start;
+
       // Check if user selected a non-Gemini third-party model (Sonar 2, Sonar Pro, Claude, Grok, Nemotron, Kimi, etc.)
       const NON_GEMINI_MODELS: Record<string, { name: string; openRouterModels: string[]; providerEnvKeys: string[] }> = {
         'sonar-2': { name: 'Sonar 2', openRouterModels: ['perplexity/sonar-pro', 'perplexity/sonar-reasoning-pro', 'perplexity/sonar:free', 'perplexity/sonar'], providerEnvKeys: ['PERPLEXITY_API_KEY'] },
@@ -905,9 +1068,9 @@ When the user asks about weather, climate, temperature, or location, proactively
         'kimi-k3': { name: 'Kimi K3', openRouterModels: ['moonshotai/kimi-k3', 'moonshotai/kimi-k3:free', 'moonshotai/kimi-k1.5', 'moonshotai/moonshot-v1-32k'], providerEnvKeys: ['KIMI_API_KEY', 'MOONSHOT_API_KEY'] },
         'glm-5-2': { name: 'GLM 5.2', openRouterModels: ['zhipu/glm-4:free', 'zhipu/glm-4', 'thudm/glm-4'], providerEnvKeys: ['ZHIPU_API_KEY', 'GLM_API_KEY'] },
         'grok-4-5': { name: 'Grok 4.5', openRouterModels: ['x-ai/grok-2:free', 'x-ai/grok-2', 'x-ai/grok-beta'], providerEnvKeys: ['GROK_API_KEY', 'XAI_API_KEY'] },
-        'nemotron-3-ultra': { name: 'Nemotron 3 Ultra', openRouterModels: ['nvidia/nemotron-3-ultra-550b-a55b:free', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3-ultra:free', 'nvidia/nemotron-3-ultra'], providerEnvKeys: ['NVIDIA_API_KEY'] },
+        'nemotron-3-ultra': { name: 'Nemotron 3 Ultra', openRouterModels: ['nvidia/nemotron-3-ultra-550b-a55b:free', 'nvidia/nemotron-3-ultra-550b-a55b'], providerEnvKeys: ['NVIDIA_API_KEY'] },
         'gemma-4': { name: 'Google Gemma 4', openRouterModels: ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-26b-a4b-it', 'google/gemma-3-27b-it:free', 'google/gemma-2-27b-it:free'], providerEnvKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
-        'gpt-oss': { name: 'GPT-OSS (OpenAI)', openRouterModels: ['openai/gpt-oss-20b:free', 'openai/gpt-oss-20b'], providerEnvKeys: ['OPENAI_API_KEY'] },
+        'gpt-oss': { name: 'GPT-OSS (OpenAI)', openRouterModels: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'], providerEnvKeys: ['OPENAI_API_KEY'] },
       };
 
       if (modelId && NON_GEMINI_MODELS[modelId]) {
@@ -939,11 +1102,31 @@ When the user asks about weather, climate, temperature, or location, proactively
             }))
           ];
 
-          let lastOrError: string | null = null;
-          let lastOrStatus: number = 0;
+          let firstOrError: string | null = null;
+          let firstOrStatus: number = 0;
+          const candidateErrors: string[] = [];
+          const openRouterTimeoutMs =
+            modelId === 'nemotron-3-ultra'
+              ? (isThinking ? 26000 : 20000)
+              : modelId === 'gpt-oss'
+              ? (isThinking ? 24000 : 18000)
+              : 12000;
 
           for (const candidateModel of info.openRouterModels) {
+            const orCallStart = performance.now();
+            let orOutcome: "ok" | "error" = "error";
             try {
+              const requestBody: any = {
+                model: candidateModel,
+                messages: formattedMessages,
+                temperature: temperature !== undefined ? Number(temperature) : 0.7
+              };
+              if (modelId === 'nemotron-3-ultra') {
+                requestBody.reasoning = { effort: isThinking ? 'high' : 'none' };
+              } else if (modelId === 'gpt-oss') {
+                requestBody.reasoning = { effort: isThinking ? 'high' : 'low' };
+              }
+
               const orRes = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
                 method: 'POST',
                 headers: {
@@ -952,49 +1135,118 @@ When the user asks about weather, climate, temperature, or location, proactively
                   'X-Title': 'Vibranium AI',
                   'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({
-                  model: candidateModel,
-                  messages: formattedMessages,
-                  temperature: temperature !== undefined ? Number(temperature) : 0.7
-                })
-              }, 12000);
+                body: JSON.stringify(requestBody)
+              }, openRouterTimeoutMs);
 
               if (orRes.ok) {
                 const orData = await orRes.json();
-                const replyContent = orData.choices?.[0]?.message?.content;
+                const replyContent = orData.choices?.[0]?.message?.content || orData.choices?.[0]?.message?.reasoning;
                 if (replyContent) {
-                  return res.json({
+                  orOutcome = "ok";
+                  const orCallMs = roundPerfMs(performance.now() - orCallStart);
+                  externalApiTotalMs += orCallMs;
+                  if (primaryModel === null) {
+                    primaryModel = candidateModel;
+                    primaryModelMs = orCallMs;
+                  } else {
+                    fallbackTimings.push({
+                      step: 'openrouter_fallback',
+                      model: candidateModel,
+                      durationMs: orCallMs,
+                      retries: 0,
+                      retryDurationMs: 0,
+                      outcome: 'ok',
+                    });
+                  }
+                  return sendTimedChatJson(200, {
                     content: replyContent,
                     modelUsed: `${info.name} (${candidateModel} via OpenRouter)`,
                     sources: []
-                  });
+                  }, primaryModel === candidateModel ? "openrouter_ok" : "openrouter_fallback_ok");
+                } else {
+                  const emptyMsg = 'Empty response content returned by model';
+                  if (!firstOrError) {
+                    firstOrStatus = orRes.status;
+                    firstOrError = emptyMsg;
+                  }
+                  candidateErrors.push(`${candidateModel}: ${emptyMsg}`);
                 }
               } else {
                 const errData = await orRes.json().catch(() => ({}));
-                lastOrStatus = orRes.status;
-                lastOrError = errData?.error?.message || errData?.message || `HTTP ${orRes.status}`;
-                console.log(`[OpenRouter candidate ${candidateModel} failed ${orRes.status}]:`, lastOrError);
+                const errMsg = errData?.error?.message || errData?.message || `HTTP ${orRes.status}`;
+                if (!firstOrError) {
+                  firstOrStatus = orRes.status;
+                  firstOrError = errMsg;
+                }
+                candidateErrors.push(`${candidateModel} (${orRes.status}): ${errMsg}`);
+                console.log(`[OpenRouter candidate ${candidateModel} failed ${orRes.status}]:`, errMsg);
               }
             } catch (orErr: any) {
               console.log(`[OpenRouter candidate ${candidateModel} network error]:`, orErr);
-              lastOrError = orErr?.message || String(orErr);
+              const netMsg = orErr?.name === 'AbortError'
+                ? `Timed out after ${openRouterTimeoutMs}ms`
+                : (orErr?.message || String(orErr));
+              if (!firstOrError) {
+                firstOrStatus = orErr?.name === 'AbortError' ? 504 : 502;
+                firstOrError = netMsg;
+              }
+              candidateErrors.push(`${candidateModel}: ${netMsg}`);
+            }
+            const orCallMs = roundPerfMs(performance.now() - orCallStart);
+            externalApiTotalMs += orCallMs;
+            if (primaryModel === null) {
+              primaryModel = candidateModel;
+              primaryModelMs = orCallMs;
+            } else {
+              fallbackTimings.push({
+                step: 'openrouter_fallback',
+                model: candidateModel,
+                durationMs: orCallMs,
+                retries: 0,
+                retryDurationMs: 0,
+                outcome: orOutcome,
+              });
             }
           }
 
           // If all candidate models failed on OpenRouter, check if provider key exists or return clean error
           if (!foundProviderKey) {
-            return res.json({
-              content: `⚠️ **OpenRouter Model Endpoint Notice (${lastOrStatus || 'Error'}) for ${info.name}**\n\nOpenRouter returned: \`${lastOrError || 'Endpoint unavailable'}\`.\n\n*Tried model endpoints: ${info.openRouterModels.join(', ')}.*\n\nPlease verify model availability and credits on [openrouter.ai](https://openrouter.ai).`,
+            return sendTimedChatJson(200, {
+              content: `⚠️ **OpenRouter Model Endpoint Notice (${firstOrStatus || 'Error'}) for ${info.name}**\n\nOpenRouter returned: \`${firstOrError || 'Endpoint unavailable'}\`.\n\n*Attempt details:*\n${candidateErrors.map(e => `- \`${e}\``).join('\n') || `- ${info.openRouterModels.join(', ')}`}\n\nPlease verify model availability and credits on [openrouter.ai](https://openrouter.ai).`,
               modelUsed: `${info.name} (OpenRouter Endpoint Error)`,
               sources: []
-            });
+            }, "openrouter_endpoint_error");
           }
         }
 
         // 2. Try direct provider API key if available
         if (foundProviderKey) {
+          const provCallStart = performance.now();
+          let provModelName = modelId;
+          let provRecorded = false;
+          const recordDirectProvider = (outcome: "ok" | "error") => {
+            if (provRecorded) return;
+            provRecorded = true;
+            const provMs = roundPerfMs(performance.now() - provCallStart);
+            externalApiTotalMs += provMs;
+            if (primaryModel === null) {
+              primaryModel = provModelName;
+              primaryModelMs = provMs;
+            } else {
+              fallbackTimings.push({
+                step: 'direct_provider_fallback',
+                model: provModelName,
+                durationMs: provMs,
+                retries: 0,
+                retryDurationMs: 0,
+                outcome,
+              });
+            }
+          };
+
           try {
             if (modelId === 'sonar-2') {
+              provModelName = 'sonar (perplexity)';
               const pxRes = await fetchWithTimeout('https://api.perplexity.ai/chat/completions', {
                 method: 'POST',
                 headers: {
@@ -1013,14 +1265,16 @@ When the user asks about weather, climate, temperature, or location, proactively
                 const pxData = await pxRes.json();
                 const replyContent = pxData.choices?.[0]?.message?.content;
                 if (replyContent) {
-                  return res.json({
+                  recordDirectProvider("ok");
+                  return sendTimedChatJson(200, {
                     content: replyContent,
                     modelUsed: 'Sonar 2 (Perplexity Direct API)',
                     sources: pxData.citations || []
-                  });
+                  }, "direct_provider_ok");
                 }
               }
             } else if (modelId === 'gpt-5-6-terra' || modelId === 'gpt-5-6-sol') {
+              provModelName = 'gpt-4o (openai)';
               const oaRes = await fetchWithTimeout('https://api.openai.com/v1/chat/completions', {
                 method: 'POST',
                 headers: {
@@ -1039,14 +1293,16 @@ When the user asks about weather, climate, temperature, or location, proactively
                 const oaData = await oaRes.json();
                 const replyContent = oaData.choices?.[0]?.message?.content;
                 if (replyContent) {
-                  return res.json({
+                  recordDirectProvider("ok");
+                  return sendTimedChatJson(200, {
                     content: replyContent,
                     modelUsed: `${info.name} (OpenAI Direct API)`,
                     sources: []
-                  });
+                  }, "direct_provider_ok");
                 }
               }
             } else if (modelId === 'claude-sonnet-5' || modelId === 'claude-opus-5') {
+              provModelName = modelId === 'claude-opus-5' ? 'claude-3-opus-20240229' : 'claude-3-5-sonnet-20241022';
               const antRes = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
                 method: 'POST',
                 headers: {
@@ -1065,14 +1321,16 @@ When the user asks about weather, climate, temperature, or location, proactively
                 const antData = await antRes.json();
                 const replyContent = antData.content?.[0]?.text;
                 if (replyContent) {
-                  return res.json({
+                  recordDirectProvider("ok");
+                  return sendTimedChatJson(200, {
                     content: replyContent,
                     modelUsed: `${info.name} (Anthropic Direct API)`,
                     sources: []
-                  });
+                  }, "direct_provider_ok");
                 }
               }
             } else if (modelId === 'kimi-k3') {
+              provModelName = 'moonshot-v1-32k';
               const msRes = await fetchWithTimeout('https://api.moonshot.cn/v1/chat/completions', {
                 method: 'POST',
                 headers: {
@@ -1091,14 +1349,16 @@ When the user asks about weather, climate, temperature, or location, proactively
                 const msData = await msRes.json();
                 const replyContent = msData.choices?.[0]?.message?.content;
                 if (replyContent) {
-                  return res.json({
+                  recordDirectProvider("ok");
+                  return sendTimedChatJson(200, {
                     content: replyContent,
                     modelUsed: 'Kimi K3 (Moonshot Direct API)',
                     sources: []
-                  });
+                  }, "direct_provider_ok");
                 }
               }
             } else if (modelId === 'grok-4-5') {
+              provModelName = 'grok-2-latest';
               const xaiRes = await fetchWithTimeout('https://api.x.ai/v1/chat/completions', {
                 method: 'POST',
                 headers: {
@@ -1117,14 +1377,16 @@ When the user asks about weather, climate, temperature, or location, proactively
                 const xaiData = await xaiRes.json();
                 const replyContent = xaiData.choices?.[0]?.message?.content;
                 if (replyContent) {
-                  return res.json({
+                  recordDirectProvider("ok");
+                  return sendTimedChatJson(200, {
                     content: replyContent,
                     modelUsed: 'Grok 4.5 (xAI Direct API)',
                     sources: []
-                  });
+                  }, "direct_provider_ok");
                 }
               }
             } else if (modelId === 'glm-5-2') {
+              provModelName = 'glm-4 (zhipu)';
               const zpRes = await fetchWithTimeout('https://open.bigmodel.cn/api/paas/v4/chat/completions', {
                 method: 'POST',
                 headers: {
@@ -1143,15 +1405,18 @@ When the user asks about weather, climate, temperature, or location, proactively
                 const zpData = await zpRes.json();
                 const replyContent = zpData.choices?.[0]?.message?.content;
                 if (replyContent) {
-                  return res.json({
+                  recordDirectProvider("ok");
+                  return sendTimedChatJson(200, {
                     content: replyContent,
                     modelUsed: 'GLM 5.2 (Zhipu Direct API)',
                     sources: []
-                  });
+                  }, "direct_provider_ok");
                 }
               }
             }
+            recordDirectProvider("error");
           } catch (provErr) {
+            recordDirectProvider("error");
             console.log(`[Provider API Info] Dispatch attempt for ${info.name}:`, provErr);
           }
         }
@@ -1160,6 +1425,7 @@ When the user asks about weather, climate, temperature, or location, proactively
         finalSystemInstruction += `\n\n[SPECIALIZED MODEL PERSONA ACTIVATED]: You are currently responding as ${info.name}. Match the exact knowledge depth, style, and tone of ${info.name}.`;
       }
 
+      const preGeminiCfgStart = performance.now();
       // Check if any message in the request contains an attached photo/image for image understanding
       const hasAttachedImage = messages.some((m: any) => m.file && m.file.mimeType && m.file.mimeType.startsWith('image/'));
 
@@ -1239,6 +1505,7 @@ When the user asks about weather, climate, temperature, or location, proactively
         activeModel === 'gemini-2.5-flash'
           ? Math.max(4000, budgetBeforePrimary)
           : Math.min(basePrimaryTimeoutMs, Math.max(5000, budgetBeforePrimary - 22000));
+      preprocessMs += performance.now() - preGeminiCfgStart;
 
       console.log(
         `[Gemini Routing] selectedModelId=${requestedModelId || '(default)'} activeModel=${activeModel} timeoutMs=${primaryTimeoutMs} budgetRemainingMs=${budgetBeforePrimary} tools=${tools.length > 0 ? tools.map(t => Object.keys(t)[0]).join(',') : 'none'} thinking=${isThinking}`
@@ -1247,6 +1514,8 @@ When the user asks about weather, climate, temperature, or location, proactively
       let resolvedActualModel = activeModel;
       let resolvedFallbackReason: string | null = null;
 
+      const primaryPerfStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
+      const primaryCallStart = performance.now();
       try {
         response = await generateContentWithRetry(ai, {
           model: activeModel,
@@ -1257,11 +1526,46 @@ When the user asks about weather, climate, temperature, or location, proactively
           delay: 400,
           timeoutMs: primaryTimeoutMs,
           deadlineMs: geminiDeadlineMs,
+          perfStats: primaryPerfStats,
         });
         if (!response?.text || !String(response.text).trim()) {
           throw new Error(`Empty response returned by ${activeModel}`);
         }
+        const primaryMs = roundPerfMs(performance.now() - primaryCallStart);
+        externalApiTotalMs += primaryMs;
+        retryCount += primaryPerfStats.retryCount;
+        retryDurationMs += primaryPerfStats.retryDurationMs;
+        if (primaryModel === null) {
+          primaryModel = activeModel;
+          primaryModelMs = primaryMs;
+        } else {
+          fallbackTimings.push({
+            step: 'gemini_persona_fallback',
+            model: activeModel,
+            durationMs: primaryMs,
+            retries: primaryPerfStats.retryCount,
+            retryDurationMs: primaryPerfStats.retryDurationMs,
+            outcome: 'ok',
+          });
+        }
       } catch (primaryErr: any) {
+        const primaryMs = roundPerfMs(performance.now() - primaryCallStart);
+        externalApiTotalMs += primaryMs;
+        retryCount += primaryPerfStats.retryCount;
+        retryDurationMs += primaryPerfStats.retryDurationMs;
+        if (primaryModel === null) {
+          primaryModel = activeModel;
+          primaryModelMs = primaryMs;
+        } else {
+          fallbackTimings.push({
+            step: 'gemini_persona_fallback',
+            model: activeModel,
+            durationMs: primaryMs,
+            retries: primaryPerfStats.retryCount,
+            retryDurationMs: primaryPerfStats.retryDurationMs,
+            outcome: 'error',
+          });
+        }
         const cleanPrimaryErr = sanitizeErrorForLog(primaryErr);
         const rawErrStatus = Number(primaryErr?.status || primaryErr?.code || 0);
         const rawErrUpper = `${rawErrStatus} ${String(primaryErr?.message || primaryErr || "")} ${cleanPrimaryErr}`.toUpperCase();
@@ -1304,6 +1608,8 @@ When the user asks about weather, climate, temperature, or location, proactively
         let fallbackSucceeded = false;
         const budgetBeforeMid = geminiDeadlineMs - Date.now();
         if (activeModel !== "gemini-3.5-flash" && activeModel !== "gemini-2.5-flash" && budgetBeforeMid > 15000) {
+          const midPerfStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
+          const midCallStart = performance.now();
           try {
             const midTimeoutMs = Math.min(
               getGeminiModelTimeoutMs("gemini-3.5-flash", { deepResearchEnabled }),
@@ -1322,13 +1628,38 @@ When the user asks about weather, climate, temperature, or location, proactively
               delay: 300,
               timeoutMs: midTimeoutMs,
               deadlineMs: geminiDeadlineMs,
+              perfStats: midPerfStats,
             });
             if (!response?.text || !String(response.text).trim()) {
               throw new Error("Empty response returned by gemini-3.5-flash");
             }
+            const midMs = roundPerfMs(performance.now() - midCallStart);
+            externalApiTotalMs += midMs;
+            retryCount += midPerfStats.retryCount;
+            retryDurationMs += midPerfStats.retryDurationMs;
+            fallbackTimings.push({
+              step: 'gemini_intermediate_fallback',
+              model: 'gemini-3.5-flash',
+              durationMs: midMs,
+              retries: midPerfStats.retryCount,
+              retryDurationMs: midPerfStats.retryDurationMs,
+              outcome: 'ok',
+            });
             resolvedActualModel = "gemini-3.5-flash";
             fallbackSucceeded = true;
           } catch (midErr: any) {
+            const midMs = roundPerfMs(performance.now() - midCallStart);
+            externalApiTotalMs += midMs;
+            retryCount += midPerfStats.retryCount;
+            retryDurationMs += midPerfStats.retryDurationMs;
+            fallbackTimings.push({
+              step: 'gemini_intermediate_fallback',
+              model: 'gemini-3.5-flash',
+              durationMs: midMs,
+              retries: midPerfStats.retryCount,
+              retryDurationMs: midPerfStats.retryDurationMs,
+              outcome: 'error',
+            });
             console.warn(
               `[Gemini Fallback Failed] step=intermediate fallbackModel=gemini-3.5-flash reason="${isGeminiTimeoutError(midErr) ? 'Timeout' : 'Error'}" details="${sanitizeErrorForLog(midErr)}" budgetRemainingMs=${Math.max(0, geminiDeadlineMs - Date.now())}`
             );
@@ -1345,6 +1676,8 @@ When the user asks about weather, climate, temperature, or location, proactively
             ? Math.min(getGeminiModelTimeoutMs("gemini-2.5-flash"), Math.max(5000, budgetBeforeFb1 - 6000))
             : Math.max(4000, budgetBeforeFb1);
 
+          const fb1PerfStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
+          const fb1CallStart = performance.now();
           try {
             usedModelLabel = `${requestedModelId || activeModel} (${failoverReason} -> gemini-2.5-flash)`;
             console.log(
@@ -1358,15 +1691,42 @@ When the user asks about weather, climate, temperature, or location, proactively
               retries: 0,
               timeoutMs: fb1TimeoutMs,
               deadlineMs: geminiDeadlineMs,
+              perfStats: fb1PerfStats,
+            });
+            const fb1Ms = roundPerfMs(performance.now() - fb1CallStart);
+            externalApiTotalMs += fb1Ms;
+            retryCount += fb1PerfStats.retryCount;
+            retryDurationMs += fb1PerfStats.retryDurationMs;
+            fallbackTimings.push({
+              step: 'gemini_secondary_fallback',
+              model: 'gemini-2.5-flash',
+              durationMs: fb1Ms,
+              retries: fb1PerfStats.retryCount,
+              retryDurationMs: fb1PerfStats.retryDurationMs,
+              outcome: 'ok',
             });
             resolvedActualModel = "gemini-2.5-flash";
           } catch (fallback1Err: any) {
+            const fb1Ms = roundPerfMs(performance.now() - fb1CallStart);
+            externalApiTotalMs += fb1Ms;
+            retryCount += fb1PerfStats.retryCount;
+            retryDurationMs += fb1PerfStats.retryDurationMs;
+            fallbackTimings.push({
+              step: 'gemini_secondary_fallback',
+              model: 'gemini-2.5-flash',
+              durationMs: fb1Ms,
+              retries: fb1PerfStats.retryCount,
+              retryDurationMs: fb1PerfStats.retryDurationMs,
+              outcome: 'error',
+            });
             console.warn(
               `[Gemini Fallback Failed] step=secondary fallbackModel=gemini-2.5-flash details="${sanitizeErrorForLog(fallback1Err)}" budgetRemainingMs=${Math.max(0, geminiDeadlineMs - Date.now())}`
             );
             if (!hasToolsInFallback) {
               throw fallback1Err;
             }
+            const fb2PerfStats: GeminiPerfStats = { attempts: 0, retryCount: 0, retryDurationMs: 0, attemptDurationsMs: [] };
+            const fb2CallStart = performance.now();
             try {
               const configNoTools = { ...fallbackConfig };
               delete configNoTools.tools;
@@ -1383,9 +1743,34 @@ When the user asks about weather, climate, temperature, or location, proactively
                 retries: 0,
                 timeoutMs: fb2TimeoutMs,
                 deadlineMs: geminiDeadlineMs,
+                perfStats: fb2PerfStats,
+              });
+              const fb2Ms = roundPerfMs(performance.now() - fb2CallStart);
+              externalApiTotalMs += fb2Ms;
+              retryCount += fb2PerfStats.retryCount;
+              retryDurationMs += fb2PerfStats.retryDurationMs;
+              fallbackTimings.push({
+                step: 'gemini_direct_no_tools_fallback',
+                model: 'gemini-2.5-flash',
+                durationMs: fb2Ms,
+                retries: fb2PerfStats.retryCount,
+                retryDurationMs: fb2PerfStats.retryDurationMs,
+                outcome: 'ok',
               });
               resolvedActualModel = "gemini-2.5-flash";
             } catch (fallback2Err: any) {
+              const fb2Ms = roundPerfMs(performance.now() - fb2CallStart);
+              externalApiTotalMs += fb2Ms;
+              retryCount += fb2PerfStats.retryCount;
+              retryDurationMs += fb2PerfStats.retryDurationMs;
+              fallbackTimings.push({
+                step: 'gemini_direct_no_tools_fallback',
+                model: 'gemini-2.5-flash',
+                durationMs: fb2Ms,
+                retries: fb2PerfStats.retryCount,
+                retryDurationMs: fb2PerfStats.retryDurationMs,
+                outcome: 'error',
+              });
               console.error(
                 `[Gemini Fallback Exhausted] selectedModelId=${requestedModelId || '(default)'} details="${sanitizeErrorForLog(fallback2Err)}"`
               );
@@ -1410,11 +1795,11 @@ When the user asks about weather, climate, temperature, or location, proactively
       // Deduplicate sources
       const uniqueSources = Array.from(new Map(sources.map((s: any) => [s.uri, s])).values());
 
-      return res.json({
+      return sendTimedChatJson(200, {
         content: response.text || "I was unable to formulate a response.",
         modelUsed: usedModelLabel,
         sources: uniqueSources,
-      });
+      }, resolvedFallbackReason ? "gemini_fallback_ok" : "gemini_ok");
     } else {
       // High-quality simulation if API key is missing
       const lastMessage = messages[messages.length - 1]?.content || "";
@@ -1507,7 +1892,7 @@ Here are the latest global headlines compiled across our telemetry channels:
 *Tip: Toggle "Web Search" on the input panel to fetch real-time grounded news directly from Google Search!*`;
       }
 
-      return res.json({
+      return sendTimedChatJson(200, {
         content: simulatedReply,
         modelUsed: isThinking 
           ? "gemini-3.1-pro-preview (Thinking Mode - Simulated)" 
@@ -1518,7 +1903,7 @@ Here are the latest global headlines compiled across our telemetry channels:
           { uri: "https://www.google.com/search?q=Vibranium+AI", title: "Vibranium AI Web Search Simulation" },
           { uri: "https://reddit.com", title: "Reddit Discussion Forums" }
         ] : [],
-      });
+      }, "simulation_ok");
     }
   } catch (error: any) {
     const safeErrSummary = sanitizeErrorForLog(error);
@@ -1534,7 +1919,7 @@ Here are the latest global headlines compiled across our telemetry channels:
 
     if (isQuotaError) {
       const lastUserMsg = (req.body.messages || []).filter((m: any) => m.role === "user").pop()?.content || "";
-      return res.json({
+      return sendTimedChatJson(200, {
         content: `⚡ **Note on Live Grounding API Quota**: The primary Google Gemini API rate limit for search grounding was reached (\`RESOURCE_EXHAUSTED\`). Vibranium AI has synthesized a response using our backup intelligence framework:
 
 ### 🔍 Analysis & Information Summary:
@@ -1549,15 +1934,15 @@ Need further details or a specific breakdown on a topic? Feel free to ask!`,
         sources: [
           { uri: "https://www.google.com/search?q=" + encodeURIComponent(lastUserMsg), title: "Google Search Query Link" }
         ]
-      });
+      }, "quota_fallback");
     }
 
     // Propagate clean error status (504 on timeout, 502 on upstream failure) without fake model output
     const cleanErr = cleanErrorText(safeErrSummary);
     const statusCode = isGeminiTimeoutError(error) ? 504 : 502;
-    return res.status(statusCode).json({
+    return sendTimedChatJson(statusCode, {
       error: cleanErr || 'Backend AI model request timed out or failed.',
-    });
+    }, statusCode === 504 ? "timeout_error" : "upstream_error");
   }
 });
 

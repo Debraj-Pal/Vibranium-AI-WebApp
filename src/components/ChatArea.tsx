@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from
 import Markdown from 'react-markdown';
 import { getApiUrl, safeApiFetch } from '../lib/api';
 import { db } from '../lib/firebase';
-import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, getDocs, doc, updateDoc, getDoc } from 'firebase/firestore';
+import { collection, addDoc, setDoc, serverTimestamp, query, orderBy, onSnapshot, getDocs, doc, updateDoc, getDoc } from 'firebase/firestore';
 import { 
   Sparkles, 
   Send, 
@@ -150,6 +150,8 @@ export default function ChatArea({
 
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const newlyCreatedChatIdsRef = useRef<Set<string>>(new Set());
+  const pendingOptimisticRef = useRef<Record<string, Array<Message & { clientMsgId?: string }>>>({});
 
   const handleStopGeneration = () => {
     if (abortControllerRef.current) {
@@ -533,6 +535,31 @@ export default function ChatArea({
     return 0;
   };
 
+  const mergePendingOptimistic = (chatId: string, baseList: Message[]): Message[] => {
+    const pending = pendingOptimisticRef.current[chatId];
+    if (!pending || pending.length === 0) return baseList;
+    const unresolved = pending.filter((opt) =>
+      !baseList.some((m: any) =>
+        (opt.clientMsgId && m.clientMsgId === opt.clientMsgId) ||
+        m.id === opt.id
+      )
+    );
+    pendingOptimisticRef.current[chatId] = unresolved;
+    if (unresolved.length === 0) return baseList;
+    const merged = [...baseList, ...unresolved];
+    merged.sort((a, b) => {
+      const tA = getMessageTime(a);
+      const tB = getMessageTime(b);
+      if (tA !== tB && tA > 0 && tB > 0) return tA - tB;
+      if (tA > 0 && tB === 0) return -1;
+      if (tA === 0 && tB > 0) return 1;
+      if (a.role === 'user' && b.role === 'assistant') return -1;
+      if (a.role === 'assistant' && b.role === 'user') return 1;
+      return 0;
+    });
+    return merged;
+  };
+
   // Load chat messages from Firestore (live subscription) or LocalStorage
   useEffect(() => {
     if (!currentChatId) {
@@ -542,8 +569,15 @@ export default function ChatArea({
 
     let isMounted = true;
     let unsubscribe: (() => void) | null = null;
+    let sharedChecked = false;
+    const isLocallyCreatedOrLocal =
+      newlyCreatedChatIdsRef.current.has(currentChatId) ||
+      currentChatId.startsWith('local_') ||
+      currentChatId.startsWith('conv_');
 
-    const loadChatMessages = async () => {
+    const tryLoadSharedConversation = async (): Promise<boolean> => {
+      if (sharedChecked || isLocallyCreatedOrLocal) return false;
+      sharedChecked = true;
       try {
         const sharedRef = doc(db, 'shared_conversations', currentChatId);
         const sharedSnap = await getDoc(sharedRef);
@@ -552,96 +586,88 @@ export default function ChatArea({
           if (data.ownerId !== currentUser?.uid && data.messages && Array.isArray(data.messages)) {
             const list = [...data.messages];
             list.sort((a, b) => getMessageTime(a) - getMessageTime(b));
-            setMessages(list);
-            return;
+            setMessages(mergePendingOptimistic(currentChatId, list));
+            return true;
           }
         }
       } catch (err) {
         console.warn("Shared chat check skipped:", err);
       }
-
-      if (!isMounted) return;
-
-      if (currentUser && !currentChatId.startsWith('local_')) {
-        try {
-          // Subscribing to messages of this conversation in Firestore
-          const msgQuery = query(
-            collection(db, 'users', currentUser.uid, 'conversations', currentChatId, 'messages'),
-            orderBy('timestamp', 'asc')
-          );
-
-          unsubscribe = onSnapshot(msgQuery, (snapshot) => {
-            const list: Message[] = [];
-            snapshot.forEach((docSnap) => {
-              // Use serverTimestamps: 'estimate' so pending writes don't evaluate to null
-              const data = docSnap.data({ serverTimestamps: 'estimate' });
-              list.push({ id: docSnap.id, ...data } as Message);
-            });
-
-            // Explicitly sort list chronologically so user prompt comes before assistant answer
-            list.sort((a, b) => {
-              const tA = getMessageTime(a);
-              const tB = getMessageTime(b);
-              if (tA !== tB && tA > 0 && tB > 0) return tA - tB;
-              if (tA > 0 && tB === 0) return -1;
-              if (tA === 0 && tB > 0) return 1;
-              // If timestamps are equal or missing, ensure user prompt comes before assistant response
-              if (a.role === 'user' && b.role === 'assistant') return -1;
-              if (a.role === 'assistant' && b.role === 'user') return 1;
-              return 0;
-            });
-
-            setMessages(list);
-          }, (err) => {
-            console.error("Firestore message subscription failed:", err);
-            // Fallback guest storage
-            const localMsg = localStorage.getItem(`vibranium_msg_${currentChatId}`);
-            if (localMsg) {
-              try {
-                const list: Message[] = JSON.parse(localMsg);
-                list.sort((a, b) => getMessageTime(a) - getMessageTime(b));
-                setMessages(list);
-              } catch (e) {
-                setMessages([]);
-              }
-            } else {
-              setMessages([]);
-            }
-          });
-        } catch (e) {
-          console.error("Failed to construct Firestore message subscription query:", e);
-          // Fallback guest storage
-          const localMsg = localStorage.getItem(`vibranium_msg_${currentChatId}`);
-          if (localMsg) {
-            try {
-              const list: Message[] = JSON.parse(localMsg);
-              list.sort((a, b) => getMessageTime(a) - getMessageTime(b));
-              setMessages(list);
-            } catch (e) {
-              setMessages([]);
-            }
-          } else {
-            setMessages([]);
-          }
-        }
-      } else {
-        // Fallback guest storage
-        const localMsg = localStorage.getItem(`vibranium_msg_${currentChatId}`);
-        if (localMsg) {
-          try {
-            const list: Message[] = JSON.parse(localMsg);
-            list.sort((a, b) => getMessageTime(a) - getMessageTime(b));
-            setMessages(list);
-          } catch (e) {
-            setMessages([]);
-          }
-        } else {
-          setMessages([]);
-        }
-      }
+      return false;
     };
 
-    loadChatMessages();
+    const loadLocalFallback = () => {
+      const localMsg = localStorage.getItem(`vibranium_msg_${currentChatId}`);
+      if (localMsg) {
+        try {
+          const list: Message[] = JSON.parse(localMsg);
+          list.sort((a, b) => getMessageTime(a) - getMessageTime(b));
+          setMessages(mergePendingOptimistic(currentChatId, list));
+          return true;
+        } catch (e) {
+          setMessages(mergePendingOptimistic(currentChatId, []));
+          return false;
+        }
+      }
+      setMessages(mergePendingOptimistic(currentChatId, []));
+      return false;
+    };
+
+    if (currentUser && !currentChatId.startsWith('local_')) {
+      try {
+        // Subscribe immediately without blocking on shared_conversations getDoc
+        const msgQuery = query(
+          collection(db, 'users', currentUser.uid, 'conversations', currentChatId, 'messages'),
+          orderBy('timestamp', 'asc')
+        );
+
+        unsubscribe = onSnapshot(msgQuery, async (snapshot) => {
+          if (!isMounted) return;
+          const list: Message[] = [];
+          snapshot.forEach((docSnap) => {
+            // Use serverTimestamps: 'estimate' so pending writes don't evaluate to null
+            const data = docSnap.data({ serverTimestamps: 'estimate' });
+            list.push({ id: docSnap.id, ...data } as Message);
+          });
+
+          if (list.length === 0 && !isLocallyCreatedOrLocal && (pendingOptimisticRef.current[currentChatId]?.length || 0) === 0) {
+            const loadedShared = await tryLoadSharedConversation();
+            if (loadedShared || !isMounted) return;
+          }
+
+          // Explicitly sort list chronologically so user prompt comes before assistant answer
+          list.sort((a, b) => {
+            const tA = getMessageTime(a);
+            const tB = getMessageTime(b);
+            if (tA !== tB && tA > 0 && tB > 0) return tA - tB;
+            if (tA > 0 && tB === 0) return -1;
+            if (tA === 0 && tB > 0) return 1;
+            // If timestamps are equal or missing, ensure user prompt comes before assistant response
+            if (a.role === 'user' && b.role === 'assistant') return -1;
+            if (a.role === 'assistant' && b.role === 'user') return 1;
+            return 0;
+          });
+
+          setMessages(mergePendingOptimistic(currentChatId, list));
+        }, (err) => {
+          console.error("Firestore message subscription failed:", err);
+          if (!isMounted) return;
+          if (!loadLocalFallback()) {
+            tryLoadSharedConversation();
+          }
+        });
+      } catch (e) {
+        console.error("Failed to construct Firestore message subscription query:", e);
+        if (!loadLocalFallback()) {
+          tryLoadSharedConversation();
+        }
+      }
+    } else {
+      const hasLocal = loadLocalFallback();
+      if (!hasLocal && !isLocallyCreatedOrLocal) {
+        tryLoadSharedConversation();
+      }
+    }
 
     return () => {
       isMounted = false;
@@ -844,6 +870,7 @@ export default function ChatArea({
 
   // AI-powered title generator (ChatGPT style)
   const generateAiTitleAsync = async (convId: string, userPrompt: string) => {
+    const titleStartPerf = performance.now();
     try {
       const res = await safeApiFetch('/api/chat', {
         method: 'POST',
@@ -900,74 +927,79 @@ export default function ChatArea({
           onRefreshConversations();
         }
       }
+      console.log('[Vibranium Title Perf]', {
+        convId,
+        status: res.status,
+        totalMs: Math.round((performance.now() - titleStartPerf) * 100) / 100
+      });
     } catch (e) {
       console.warn("AI title generation fallback to smart title:", e);
     }
   };
 
-  // Create conversation document if needed
-  const createNewConversation = async (firstMessageText: string): Promise<string> => {
+  // Prepare conversation synchronously and persist to Firestore/localStorage in background
+  const prepareNewConversation = (firstMessageText: string): { chatId: string; commitPromise: Promise<string> } => {
     const smartTitle = stripMarkdown(generateSmartTitle(firstMessageText));
     const initialSnippet = stripMarkdown(firstMessageText).substring(0, 200);
 
-    let convId = '';
     if (currentUser) {
-      try {
-        const convRef = await addDoc(collection(db, 'users', currentUser.uid, 'conversations'), {
-          title: smartTitle,
-          userId: currentUser.uid,
-          lastMessageSnippet: initialSnippet,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-        convId = convRef.id;
-      } catch (firestoreErr: any) {
-        console.error("Firestore createNewConversation error, falling back to local storage:", firestoreErr);
-        // Fallback to local storage (Guest/Fallback mode)
-        convId = 'local_' + Date.now().toString();
-        const newConv: Conversation = {
-          id: convId,
-          title: smartTitle,
-          userId: currentUser.uid,
-          lastMessageSnippet: initialSnippet,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        };
-        const existingKey = getConversationsKey(convId);
-        const existing = existingKey ? localStorage.getItem(existingKey) : null;
-        const list = existing ? JSON.parse(existing) : [];
-        list.unshift(newConv);
-        if (existingKey) {
-          localStorage.setItem(existingKey, JSON.stringify(list));
-        }
-        convId = newConv.id;
-      }
-    } else {
-      convId = 'conv_' + Date.now().toString();
-      const newConv: Conversation = {
-        id: convId,
+      const convRef = doc(collection(db, 'users', currentUser.uid, 'conversations'));
+      const preGeneratedId = convRef.id;
+      newlyCreatedChatIdsRef.current.add(preGeneratedId);
+
+      const commitPromise = setDoc(convRef, {
         title: smartTitle,
-        userId: 'guest',
+        userId: currentUser.uid,
         lastMessageSnippet: initialSnippet,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-      const existingKey = getConversationsKey(convId);
-      const existing = existingKey ? localStorage.getItem(existingKey) : null;
-      const list = existing ? JSON.parse(existing) : [];
-      list.unshift(newConv);
-      if (existingKey) {
-        localStorage.setItem(existingKey, JSON.stringify(list));
-      }
-      convId = newConv.id;
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      })
+        .then(() => preGeneratedId)
+        .catch((firestoreErr: any) => {
+          console.error("Firestore prepareNewConversation error, falling back to local storage:", firestoreErr);
+          const fallbackId = 'local_' + Date.now().toString();
+          newlyCreatedChatIdsRef.current.add(fallbackId);
+          const newConv: Conversation = {
+            id: fallbackId,
+            title: smartTitle,
+            userId: currentUser.uid,
+            lastMessageSnippet: initialSnippet,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          };
+          const existingKey = getConversationsKey(fallbackId);
+          const existing = existingKey ? localStorage.getItem(existingKey) : null;
+          const list = existing ? JSON.parse(existing) : [];
+          list.unshift(newConv);
+          if (existingKey) {
+            localStorage.setItem(existingKey, JSON.stringify(list));
+          }
+          onRefreshConversations();
+          return fallbackId;
+        });
+
+      return { chatId: preGeneratedId, commitPromise };
     }
 
+    const guestConvId = 'conv_' + Date.now().toString();
+    newlyCreatedChatIdsRef.current.add(guestConvId);
+    const newConv: Conversation = {
+      id: guestConvId,
+      title: smartTitle,
+      userId: 'guest',
+      lastMessageSnippet: initialSnippet,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    const existingKey = getConversationsKey(guestConvId);
+    const existing = existingKey ? localStorage.getItem(existingKey) : null;
+    const list = existing ? JSON.parse(existing) : [];
+    list.unshift(newConv);
+    if (existingKey) {
+      localStorage.setItem(existingKey, JSON.stringify(list));
+    }
     onRefreshConversations();
-
-    // Trigger AI background title synthesis for ChatGPT-like unique title
-    generateAiTitleAsync(convId, firstMessageText);
-
-    return convId;
+    return { chatId: guestConvId, commitPromise: Promise.resolve(guestConvId) };
   };
 
   const sanitizeFirestoreData = (data: any): any => {
@@ -1008,13 +1040,15 @@ export default function ChatArea({
     sources?: { uri: string; title: string }[],
     file?: { name: string; mimeType: string; base64?: string },
     isImage?: boolean,
-    imageUrl?: string
+    imageUrl?: string,
+    clientMsgId?: string
   ) => {
     const rawMsgData = {
       role,
       content,
       timestamp: currentUser ? serverTimestamp() : new Date().toISOString(),
       modelUsed: modelUsed || '',
+      ...(clientMsgId ? { clientMsgId } : {}),
       ...(sources ? { sources } : {}),
       ...(file ? { file } : {}),
       ...(isImage !== undefined ? { isImage } : {}),
@@ -1027,6 +1061,14 @@ export default function ChatArea({
     }
 
     const snippetText = stripMarkdown(content).substring(0, 300);
+
+    const resolvePendingForClientId = () => {
+      if (clientMsgId && pendingOptimisticRef.current[convId]) {
+        pendingOptimisticRef.current[convId] = pendingOptimisticRef.current[convId].filter(
+          (m) => m.clientMsgId !== clientMsgId && m.id !== clientMsgId
+        );
+      }
+    };
 
     if (currentUser && !convId.startsWith('local_')) {
       try {
@@ -1046,7 +1088,7 @@ export default function ChatArea({
         const existing = localStorage.getItem(localMsgKey);
         const list = existing ? JSON.parse(existing) : [];
         const localMsgData = { ...msgData, timestamp: new Date().toISOString() };
-        list.push({ id: 'msg_' + Date.now().toString(), ...localMsgData });
+        list.push({ id: clientMsgId || ('msg_' + Date.now().toString()), ...localMsgData });
         list.sort((a: Message, b: Message) => getMessageTime(a) - getMessageTime(b));
 
         // Update guest conversation snippet
@@ -1064,9 +1106,10 @@ export default function ChatArea({
           }
         }
 
+        resolvePendingForClientId();
         try {
           localStorage.setItem(localMsgKey, JSON.stringify(list));
-          setMessages(list);
+          setMessages(mergePendingOptimistic(convId, list));
         } catch (e: any) {
           console.warn("localStorage quota exceeded:", e);
         }
@@ -1075,7 +1118,7 @@ export default function ChatArea({
       const localMsgKey = `vibranium_msg_${convId}`;
       const existing = localStorage.getItem(localMsgKey);
       const list = existing ? JSON.parse(existing) : [];
-      list.push({ id: 'msg_' + Date.now().toString(), ...msgData });
+      list.push({ id: clientMsgId || ('msg_' + Date.now().toString()), ...msgData });
       list.sort((a: Message, b: Message) => getMessageTime(a) - getMessageTime(b));
 
       // Update guest conversation snippet
@@ -1093,9 +1136,10 @@ export default function ChatArea({
         }
       }
       
+      resolvePendingForClientId();
       try {
         localStorage.setItem(localMsgKey, JSON.stringify(list));
-        setMessages(list);
+        setMessages(mergePendingOptimistic(convId, list));
       } catch (e: any) {
         console.warn("localStorage quota exceeded, sanitizing base64 data to fit:", e);
         
@@ -1117,7 +1161,7 @@ export default function ChatArea({
 
         try {
           localStorage.setItem(localMsgKey, JSON.stringify(cleanedList));
-          setMessages(cleanedList);
+          setMessages(mergePendingOptimistic(convId, cleanedList));
         } catch (innerErr) {
           console.warn("Still failing to save, dropping oldest messages:", innerErr);
           let truncatedList = [...cleanedList];
@@ -1126,7 +1170,7 @@ export default function ChatArea({
             truncatedList.shift();
             try {
               localStorage.setItem(localMsgKey, JSON.stringify(truncatedList));
-              setMessages(truncatedList);
+              setMessages(mergePendingOptimistic(convId, truncatedList));
               success = true;
             } catch (deepErr) {
               // continue trying
@@ -1134,7 +1178,7 @@ export default function ChatArea({
           }
           if (!success) {
             console.error("Could not save any messages to localStorage:", innerErr);
-            setMessages(list);
+            setMessages(mergePendingOptimistic(convId, list));
           }
         }
       }
@@ -1144,6 +1188,19 @@ export default function ChatArea({
   // Submit Text Query
   const handleSendMessage = async (textToSend = input) => {
     if (!textToSend.trim()) return;
+    const roundPerf = (ms: number) => Math.round(ms * 100) / 100;
+    const submittedAtIso = new Date().toISOString();
+    const submittedPerf = performance.now();
+    let locationLookupMs = 0;
+    let conversationCreateMs = 0;
+    let userDbWriteMs = 0;
+    let preRequestMs = 0;
+    let backendResponseMs = 0;
+    let jsonParseMs = 0;
+    let assistantDbWriteMs = 0;
+    let resolvedModelUsed: string | null = null;
+    let outcome: 'success' | 'quota_fallback' | 'error' | 'aborted' = 'error';
+
     setError('');
 
     // Reset voice states on message submission
@@ -1155,22 +1212,9 @@ export default function ChatArea({
       } catch (e) {}
     }
 
-    let activeLocation = locationContext;
-    const isWeatherQuery = textToSend.toLowerCase().includes("weather") || 
-                           textToSend.toLowerCase().includes("temperature") || 
-                           textToSend.toLowerCase().includes("climate");
-    if (isWeatherQuery && !activeLocation) {
-      activeLocation = await fetchLocationAndWeather();
-    }
-
     const fileToUpload = attachedFile;
     setAttachedFile(null);
-
-    let chatId = currentChatId;
-    if (!chatId) {
-      chatId = await createNewConversation(textToSend);
-      setCurrentChatId(chatId);
-    }
+    setInput('');
 
     const userFilePayload = fileToUpload 
       ? { 
@@ -1180,16 +1224,93 @@ export default function ChatArea({
         }
       : undefined;
 
-    // Append user message
-    setInput('');
-    await addMessageToDatabase(chatId, 'user', textToSend, undefined, undefined, userFilePayload);
+    const priorMessages = messages;
+    const isNewChat = !currentChatId;
+    let chatId = currentChatId;
+    let activeChatId = chatId;
+    let convCommitPromise: Promise<string>;
+    if (!chatId) {
+      const convStart = performance.now();
+      const prepared = prepareNewConversation(textToSend);
+      chatId = prepared.chatId;
+      activeChatId = chatId;
+      convCommitPromise = prepared.commitPromise.then((effectiveId) => {
+        conversationCreateMs = roundPerf(performance.now() - convStart);
+        if (effectiveId !== chatId) {
+          activeChatId = effectiveId;
+          if (pendingOptimisticRef.current[chatId]) {
+            pendingOptimisticRef.current[effectiveId] = [
+              ...(pendingOptimisticRef.current[effectiveId] || []),
+              ...pendingOptimisticRef.current[chatId],
+            ];
+            delete pendingOptimisticRef.current[chatId];
+          }
+          setCurrentChatId(effectiveId);
+        }
+        return effectiveId;
+      });
+      setCurrentChatId(chatId);
+    } else {
+      convCommitPromise = Promise.resolve(chatId);
+    }
 
+    // Optimistically render user prompt and loading indicator immediately (0ms)
+    const userClientMsgId = `cmsg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticUserMsg: Message & { clientMsgId?: string } = {
+      id: userClientMsgId,
+      clientMsgId: userClientMsgId,
+      role: 'user',
+      content: textToSend,
+      timestamp: new Date().toISOString(),
+      ...(userFilePayload ? { file: userFilePayload } : {}),
+    };
+    pendingOptimisticRef.current[activeChatId] = [
+      ...(pendingOptimisticRef.current[activeChatId] || []),
+      optimisticUserMsg,
+    ];
+    setMessages((prev) => [...prev, optimisticUserMsg]);
     setLoadingResponse(true);
+
+    // Persist user message in background without blocking /api/chat
+    const userDbStart = performance.now();
+    const userDbPromise = convCommitPromise
+      .then(async (effectiveChatId) => {
+        await addMessageToDatabase(
+          effectiveChatId,
+          'user',
+          textToSend,
+          undefined,
+          undefined,
+          userFilePayload,
+          undefined,
+          undefined,
+          userClientMsgId
+        );
+        userDbWriteMs = roundPerf(performance.now() - userDbStart);
+        return effectiveChatId;
+      })
+      .catch((err) => {
+        console.warn('Background user message save failed:', err);
+        return activeChatId;
+      });
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
     try {
+      let activeLocation = locationContext;
+      const isWeatherQuery = textToSend.toLowerCase().includes("weather") || 
+                             textToSend.toLowerCase().includes("temperature") || 
+                             textToSend.toLowerCase().includes("climate");
+      if (isWeatherQuery && !activeLocation) {
+        const locStart = performance.now();
+        activeLocation = await Promise.race([
+          fetchLocationAndWeather(),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+        ]);
+        locationLookupMs = roundPerf(performance.now() - locStart);
+      }
+
       // Query server proxy Gemini endpoint
       let finalGeminiPrompt = textToSend;
       // Only append text content if the file is a text file (no base64)
@@ -1197,8 +1318,8 @@ export default function ChatArea({
         finalGeminiPrompt = `[Attached File: ${fileToUpload.name}]\nFile Contents:\n${fileToUpload.content}\n\nUser Prompt: ${textToSend}`;
       }
 
-      const currentMessages = [...messages, { 
-        id: 'temp', 
+      const currentMessages = [...priorMessages, { 
+        id: userClientMsgId, 
         role: 'user' as const, 
         content: finalGeminiPrompt, 
         timestamp: new Date(),
@@ -1207,6 +1328,8 @@ export default function ChatArea({
       
       let response;
       let fetchErrorMsg = '';
+      const fetchStartPerf = performance.now();
+      preRequestMs = roundPerf(fetchStartPerf - submittedPerf);
 
       try {
         response = await safeApiFetch('/api/chat', {
@@ -1229,6 +1352,7 @@ export default function ChatArea({
             clientFormattedTime: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' })
           })
         });
+        backendResponseMs = roundPerf(performance.now() - fetchStartPerf);
         
         if (!response.ok) {
           try {
@@ -1239,8 +1363,10 @@ export default function ChatArea({
           }
         }
       } catch (fetchErr: any) {
+        backendResponseMs = roundPerf(performance.now() - fetchStartPerf);
         if (fetchErr.name === 'AbortError' || (fetchErr.message && fetchErr.message.toLowerCase().includes('aborted'))) {
           // User deliberately clicked Stop button
+          outcome = 'aborted';
           return;
         }
         console.error("Gemini fetch failed:", fetchErr);
@@ -1270,15 +1396,55 @@ The Google Gemini API rate limit or quota has temporarily been reached (\`RESOUR
 
 ${generateSmartOfflineFallback(textToSend)}`;
 
-          await addMessageToDatabase(chatId, 'assistant', quotaMessage, 'vibranium-standby-fallback');
+          const quotaClientMsgId = `cmsg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const optimisticQuotaMsg: Message & { clientMsgId?: string } = {
+            id: quotaClientMsgId,
+            clientMsgId: quotaClientMsgId,
+            role: 'assistant',
+            content: quotaMessage,
+            modelUsed: 'vibranium-standby-fallback',
+            timestamp: new Date().toISOString(),
+          };
+          pendingOptimisticRef.current[activeChatId] = [
+            ...(pendingOptimisticRef.current[activeChatId] || []),
+            optimisticQuotaMsg,
+          ];
+          setMessages((prev) => [...prev, optimisticQuotaMsg]);
+          resolvedModelUsed = 'vibranium-standby-fallback';
+          outcome = 'quota_fallback';
           triggerTTSIfNeeded(quotaMessage);
           setError('');
+
+          const quotaSaveStart = performance.now();
+          userDbPromise
+            .then(async (effectiveChatId) => {
+              await addMessageToDatabase(
+                effectiveChatId,
+                'assistant',
+                quotaMessage,
+                'vibranium-standby-fallback',
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                quotaClientMsgId
+              );
+              assistantDbWriteMs = roundPerf(performance.now() - quotaSaveStart);
+              if (isNewChat) {
+                generateAiTitleAsync(effectiveChatId, textToSend);
+              }
+            })
+            .catch((err) => {
+              console.warn('Background quota fallback message save failed:', err);
+            });
         } else {
+          outcome = 'error';
           setError(`Gemini API Error: ${fetchErrorMsg}`);
           showToast("Gemini API Error occurred");
         }
       } else if (response) {
         let data: any = null;
+        const parseStartPerf = performance.now();
         try {
           const contentType = response.headers.get('content-type') || '';
           if (contentType.includes('application/json')) {
@@ -1290,7 +1456,9 @@ ${generateSmartOfflineFallback(textToSend)}`;
             }
             data = JSON.parse(rawText);
           }
+          jsonParseMs = roundPerf(performance.now() - parseStartPerf);
         } catch (parseErr: any) {
+          jsonParseMs = roundPerf(performance.now() - parseStartPerf);
           console.error("API response parsing failed:", parseErr);
           const rawErr = parseErr.message || '';
           const cleanMsg = rawErr.includes('Unexpected token') || rawErr.includes('<!doctype')
@@ -1300,22 +1468,59 @@ ${generateSmartOfflineFallback(textToSend)}`;
         }
 
         const responseText = data?.content || 'An error occurred during response formulation.';
-        await addMessageToDatabase(
-          chatId, 
-          'assistant', 
-          responseText, 
-          data?.modelUsed || 'gemini-3.5-flash', 
-          data?.sources || [],
-          undefined,
-          data?.isImage,
-          data?.imageUrl
-        );
+        resolvedModelUsed = data?.modelUsed || 'gemini-3.5-flash';
+
+        // Display assistant reply immediately without waiting for Firestore write
+        const assistantClientMsgId = `cmsg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const optimisticAssistantMsg: Message & { clientMsgId?: string } = {
+          id: assistantClientMsgId,
+          clientMsgId: assistantClientMsgId,
+          role: 'assistant',
+          content: responseText,
+          modelUsed: resolvedModelUsed || 'gemini-3.5-flash',
+          sources: data?.sources || [],
+          isImage: data?.isImage,
+          imageUrl: data?.imageUrl,
+          timestamp: new Date().toISOString(),
+        };
+        pendingOptimisticRef.current[activeChatId] = [
+          ...(pendingOptimisticRef.current[activeChatId] || []),
+          optimisticAssistantMsg,
+        ];
+        setMessages((prev) => [...prev, optimisticAssistantMsg]);
+        outcome = 'success';
         triggerTTSIfNeeded(responseText);
+
+        // Persist assistant message in background after user message write, then generate AI title
+        const assistantSaveStart = performance.now();
+        userDbPromise
+          .then(async (effectiveChatId) => {
+            await addMessageToDatabase(
+              effectiveChatId,
+              'assistant',
+              responseText,
+              resolvedModelUsed || 'gemini-3.5-flash',
+              data?.sources || [],
+              undefined,
+              data?.isImage,
+              data?.imageUrl,
+              assistantClientMsgId
+            );
+            assistantDbWriteMs = roundPerf(performance.now() - assistantSaveStart);
+            if (isNewChat) {
+              generateAiTitleAsync(effectiveChatId, textToSend);
+            }
+          })
+          .catch((err) => {
+            console.warn('Background assistant message save failed:', err);
+          });
       }
     } catch (err: any) {
       if (err.name === 'AbortError' || (err.message && err.message.toLowerCase().includes('aborted'))) {
+        outcome = 'aborted';
         return;
       }
+      outcome = 'error';
       console.error(err);
       let errText = err.message || 'An error occurred during communication.';
       if (errText.includes('<!doctype') || errText.includes("Unexpected token '<'")) {
@@ -1325,6 +1530,32 @@ ${generateSmartOfflineFallback(textToSend)}`;
     } finally {
       abortControllerRef.current = null;
       setLoadingResponse(false);
+      const emitClientPerfLog = () => {
+        const displayedAtIso = new Date().toISOString();
+        const totalUntilDisplayedMs = roundPerf(performance.now() - submittedPerf);
+        console.log('[Vibranium Chat Perf]', {
+          outcome,
+          selectedModelId,
+          modelUsed: resolvedModelUsed,
+          historyMessageCount: priorMessages.length + 1,
+          hasAttachedFile: !!fileToUpload,
+          submittedAtIso,
+          displayedAtIso,
+          preRequestMs,
+          locationLookupMs,
+          conversationCreateMs,
+          userDbWriteMs,
+          backendResponseMs,
+          jsonParseMs,
+          assistantDbWriteMs,
+          totalUntilDisplayedMs,
+        });
+      };
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => window.requestAnimationFrame(emitClientPerfLog));
+      } else {
+        emitClientPerfLog();
+      }
     }
   };
 
