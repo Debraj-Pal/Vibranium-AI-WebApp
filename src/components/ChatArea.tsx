@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
 import { getApiUrl, safeApiFetch } from '../lib/api';
 import { db } from '../lib/firebase';
 import { collection, addDoc, setDoc, serverTimestamp, query, orderBy, onSnapshot, getDocs, doc, updateDoc, getDoc } from 'firebase/firestore';
@@ -1653,7 +1655,8 @@ ${generateSmartOfflineFallback(textToSend)}`;
     return (
       <div className="text-zinc-300 text-sm space-y-2 leading-relaxed min-w-0">
         <Markdown
-          remarkPlugins={[remarkGfm]}
+          remarkPlugins={[remarkGfm, remarkMath]}
+          rehypePlugins={[[rehypeKatex, { throwOnError: false, errorColor: '#f87171', strict: false }]]}
           components={{
             p: ({ children }) => <p className="mb-2 last:mb-0 leading-relaxed text-zinc-300">{children}</p>,
             ul: ({ children }) => <ul className="list-disc pl-5 mb-2 space-y-1 text-zinc-300">{children}</ul>,
