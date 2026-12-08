@@ -185,6 +185,10 @@ export function stripMarkdown(markdown: string): string {
   text = text.replace(/^\s*[-*+]\s+/gm, '');
   text = text.replace(/^\s*[-*_]{3,}\s*$/gm, '');
   text = text.replace(/\|/g, ' ');
+  text = text.replace(/\$\$[\s\S]*?\$\$/g, ' ');
+  text = text.replace(/\\+\[[\s\S]*?\\+\]/g, ' ');
+  text = text.replace(/\\+\(([\s\S]*?)\\+\)/g, '$1');
+  text = text.replace(/\$([^\$]+)\$/g, '$1');
   text = text.replace(/\s+/g, ' ').trim();
   return text;
 }

@@ -1828,6 +1828,10 @@ ${generateSmartOfflineFallback(textToSend)}`;
     text = text.replace(/^\s*[-*+]\s+/gm, '');
     text = text.replace(/^\s*[-*_]{3,}\s*$/gm, '');
     text = text.replace(/\|/g, ' ');
+    text = text.replace(/\$\$[\s\S]*?\$\$/g, ' mathematical equation. ');
+    text = text.replace(/\\+\[[\s\S]*?\\+\]/g, ' mathematical equation. ');
+    text = text.replace(/\\+\(([\s\S]*?)\\+\)/g, '$1');
+    text = text.replace(/\$([^\$]+)\$/g, '$1');
     text = text.replace(/\s+/g, ' ').trim();
     return text;
   };
@@ -1901,8 +1905,67 @@ ${generateSmartOfflineFallback(textToSend)}`;
     }
   };
 
+  // Normalizes mathematical delimiters across all models (supporting $, $$, \(...\), and \[...\])
+  // while preserving fenced code blocks, inline code, GFM tables, and ordinary prose.
+  const preprocessLaTeX = (rawContent: string): string => {
+    if (!rawContent || typeof rawContent !== 'string') return rawContent || '';
+
+    // Protect code blocks (fenced with ``` or ~~~) and inline code (`...`)
+    // Support unclosed code blocks at the end of text for streaming safety
+    const codeRegex = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`+[^`\n]+`+)/g;
+
+    return rawContent.split(codeRegex).map((segment, index) => {
+      // Code blocks and inline code are at odd indices in split, preserve verbatim
+      if (index % 2 === 1) return segment;
+
+      let text = segment;
+
+      // 1. Display math: \\[ ... \\] or \[ ... \] (single or multiple backslashes)
+      // A display math block cannot contain another unescaped \[
+      text = text.replace(/\\+\[((?:(?!\\+\[)[\s\S])*?)\\+\]/g, (match, formula, offset, fullStr) => {
+        const trimmed = formula.trim();
+        if (!trimmed) return match;
+        const lineStart = fullStr.lastIndexOf('\n', offset);
+        const lineEnd = fullStr.indexOf('\n', offset + match.length);
+        const surroundingLine = fullStr.slice(
+          lineStart === -1 ? 0 : lineStart + 1,
+          lineEnd === -1 ? fullStr.length : lineEnd
+        );
+        const isTableRow = surroundingLine.includes('|');
+
+        if (isTableRow) {
+          return `$$${trimmed}$$`;
+        }
+        return `\n\n$$\n${trimmed}\n$$\n\n`;
+      });
+
+      // 2. Inline math: \\( ... \\) or \( ... \) (single or multiple backslashes)
+      // Inline math cannot span blank lines and cannot contain another unescaped \(
+      text = text.replace(/\\+\(((?:(?!\\+\()[\s\S])*?)\\+\)/g, (match, formula) => {
+        if (!formula || formula.includes('\n\n')) return match;
+        const trimmed = formula.trim();
+        if (!trimmed) return match;
+        return `$${trimmed}$`;
+      });
+
+      // 3. Unwrapped LaTeX display environments (equation, align, aligned, gather, pmatrix, etc.)
+      text = text.replace(
+        /\\begin\{(equation\*?|align\*?|aligned|gather\*?|matrix|pmatrix|bmatrix|vmatrix|cases)\}([\s\S]*?)\\end\{\1\}/g,
+        (match, _env, _inner, offset, fullStr) => {
+          const before = fullStr.slice(Math.max(0, offset - 4), offset);
+          const after = fullStr.slice(offset + match.length, offset + match.length + 4);
+          if (before.includes('$') || after.includes('$')) return match;
+          return `\n\n$$\n${match.trim()}\n$$\n\n`;
+        }
+      );
+
+      return text;
+    }).join('');
+  };
+
   // Custom helper to format assistant's message content dynamically using react-markdown
   const renderFormattedMessageContent = (content: string) => {
+    const formattedContent = preprocessLaTeX(content);
     return (
       <div className="text-zinc-300 text-sm space-y-2 leading-relaxed min-w-0 max-w-full">
         <Markdown
@@ -1992,7 +2055,7 @@ ${generateSmartOfflineFallback(textToSend)}`;
             )
           }}
         >
-          {content}
+          {formattedContent}
         </Markdown>
       </div>
     );

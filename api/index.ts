@@ -1052,6 +1052,16 @@ When the user asks about weather, climate, temperature, or location, proactively
         finalSystemInstruction += "\n\n[THINKING MODE ACTIVE]\nYou are running in Thinking Mode. You must use step-by-step reasoning and deep thinking to analyze this complex query. Outline your rationale, verify your logical pathways, and structure your final response beautifully with details.";
       }
 
+      if (modelId === 'gpt-5-6-terra' || modelId === 'gpt-oss' || modelId === 'gpt-5-6-sol') {
+        finalSystemInstruction += `\n\n[MATHEMATICAL FORMATTING INSTRUCTIONS]:
+When formulating mathematical expressions, formulas, or equations:
+- Strictly use standard LaTeX math delimiters:
+  * For block/display equations on their own line, use: $$...$$ or \\[ ... \\]
+  * For inline mathematical variables and expressions, use: $...$ or \\( ... \\)
+- Ensure all opening and closing mathematical delimiters match properly.
+- Never output unbracketed raw LaTeX markup or plain text equation approximations when LaTeX notation is appropriate.`;
+      }
+
       preprocessMs += performance.now() - preStage3Start;
 
       // Check if user selected a non-Gemini third-party model (Sonar 2, Sonar Pro, Claude, Grok, Nemotron, Kimi, etc.)
