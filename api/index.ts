@@ -1054,10 +1054,11 @@ When the user asks about weather, climate, temperature, or location, proactively
 
       if (modelId === 'gpt-5-6-terra' || modelId === 'gpt-oss' || modelId === 'gpt-5-6-sol') {
         finalSystemInstruction += `\n\n[MATHEMATICAL FORMATTING INSTRUCTIONS]:
-When formulating mathematical expressions, formulas, or equations:
+When formulating mathematical expressions, formulas, matrices, or equations:
 - Strictly use standard LaTeX math delimiters:
   * For block/display equations on their own line, use: $$...$$ or \\[ ... \\]
   * For inline mathematical variables and expressions, use: $...$ or \\( ... \\)
+- NEVER wrap display equations in loose square brackets like \`[ ... \` or \`[ formula = \\begin{bmatrix} ... \\end{bmatrix} \`. Always use proper \`$$ ... $$\` or \`\\[ ... \\]\`.
 - Ensure all opening and closing mathematical delimiters match properly.
 - Never output unbracketed raw LaTeX markup or plain text equation approximations when LaTeX notation is appropriate.`;
       }

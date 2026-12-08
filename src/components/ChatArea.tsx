@@ -1939,6 +1939,26 @@ ${generateSmartOfflineFallback(textToSend)}`;
         return `\n\n$$\n${trimmed}\n$$\n\n`;
       });
 
+      // 1.2 Loose bracketed math blocks (e.g. [ J_{\mathbf{F}}(x,y) = \begin{bmatrix} ... \end{bmatrix} )
+      text = text.replace(
+        /(?:^|\n)\s*\[\s*([^\n]+?=\s*\\begin\{(equation\*?|align\*?|aligned|gather\*?|matrix|pmatrix|bmatrix|vmatrix|cases)\}[\s\S]*?\\end\{\2\}[\s\S]*?)\s*\.?\s*\]?/g,
+        (match, formula) => {
+          const trimmed = formula.trim();
+          if (!trimmed) return match;
+          return `\n\n$$\n${trimmed}\n$$\n\n`;
+        }
+      );
+
+      // 1.3 Loose bracketed math environments
+      text = text.replace(
+        /(?:^|\n)\s*\[\s*(\\begin\{(equation\*?|align\*?|aligned|gather\*?|matrix|pmatrix|bmatrix|vmatrix|cases)\}[\s\S]*?\\end\{\2\})\s*\.?\s*\]?/g,
+        (match, formula) => {
+          const trimmed = formula.trim();
+          if (!trimmed) return match;
+          return `\n\n$$\n${trimmed}\n$$\n\n`;
+        }
+      );
+
       // 2. Inline math: \\( ... \\) or \( ... \) (single or multiple backslashes)
       // Inline math cannot span blank lines and cannot contain another unescaped \(
       text = text.replace(/\\+\(((?:(?!\\+\()[\s\S])*?)\\+\)/g, (match, formula) => {
